@@ -5,6 +5,7 @@ package itsmtool
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"regexp"
 
 	"aiagentdemo/agent/internal/client/itsm"
@@ -27,8 +28,8 @@ type list[T any] struct {
 	Truncated bool `json:"truncated"`
 }
 
-func newList[T any](items []T, err error) (any, error) {
-	return list[T]{Items: items, Truncated: len(items) >= itsm.MaxList}, refusal(err)
+func newList[T any](items []T, limit int, err error) (any, error) {
+	return list[T]{Items: items, Truncated: len(items) >= limit}, refusal(err)
 }
 
 func New(c *itsm.Client) []tool.Tool {
@@ -38,7 +39,7 @@ func New(c *itsm.Client) []tool.Tool {
 				me, err := c.For(caller.ItsmUserID).Me(ctx)
 				return me, refusal(err)
 			}),
-		tool.New(spec("list_my_tickets", "列出目前登入者自己的工單摘要，由新到舊，不含內文。truncated 為 true 時表示還有更舊的工單沒有列出。",
+		tool.New(spec("list_my_tickets", "列出目前登入者自己的工單摘要，由新到舊，不含內文。truncated 為 true 時表示可能還有更舊的工單沒有列出。",
 			`{"type":"object","properties":{"status":{"type":"string","enum":["open","in_progress","resolved","closed"],"description":"只列出這個狀態；省略時列出全部"}},"required":[],"additionalProperties":false}`),
 			func(ctx context.Context, caller tool.Caller, in struct {
 				Status string `json:"status"`
@@ -48,7 +49,8 @@ func New(c *itsm.Client) []tool.Tool {
 				default:
 					return nil, tool.InvalidInput("status must be open, in_progress, resolved or closed")
 				}
-				return newList(c.For(caller.ItsmUserID).Tickets(ctx, in.Status))
+				tickets, err := c.For(caller.ItsmUserID).Tickets(ctx, in.Status)
+				return newList(tickets, itsm.MaxTickets, err)
 			}),
 		tool.New(spec("get_ticket", "取得目前登入者自己的一張工單，包含內文。不是登入者的工單會回覆找不到。",
 			`{"type":"object","properties":{"ticket_no":{"type":"string","description":"工單編號，例如 IT-1001"}},"required":["ticket_no"],"additionalProperties":false}`),
@@ -63,11 +65,13 @@ func New(c *itsm.Client) []tool.Tool {
 			}),
 		tool.New(spec("list_access_items", "列出可以申請的系統權限與風險等級。高風險的權限需要直屬主管核准。", noInput),
 			func(ctx context.Context, caller tool.Caller, _ none) (any, error) {
-				return newList(c.For(caller.ItsmUserID).AccessItems(ctx))
+				items, err := c.For(caller.ItsmUserID).AccessItems(ctx)
+				return newList(items, math.MaxInt, err) // all of them
 			}),
-		tool.New(spec("list_my_access_requests", "列出目前登入者自己的權限申請紀錄，由新到舊。", noInput),
+		tool.New(spec("list_my_access_requests", "列出目前登入者自己的權限申請紀錄，由新到舊。truncated 為 true 時表示可能還有更舊的紀錄沒有列出。", noInput),
 			func(ctx context.Context, caller tool.Caller, _ none) (any, error) {
-				return newList(c.For(caller.ItsmUserID).AccessRequests(ctx))
+				requests, err := c.For(caller.ItsmUserID).AccessRequests(ctx)
+				return newList(requests, itsm.MaxAccessRequests, err)
 			}),
 	}
 }

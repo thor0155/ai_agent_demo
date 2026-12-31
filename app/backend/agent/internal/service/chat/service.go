@@ -34,6 +34,10 @@ const (
 	// maxRuns is how many answers a conversation holds. Each new one sends
 	// all of the earlier ones to the model again.
 	maxRuns = 50
+	// maxHistory is how many bytes of earlier messages, tool results
+	// included, a new message may bring along. It keeps the conversation
+	// well inside the model's context, and the cost of a message bounded.
+	maxHistory = 256 << 10
 	// finishTimeout is for writing the end of a run, also after a cancel.
 	finishTimeout = 10 * time.Second
 )
@@ -166,7 +170,11 @@ func (s *Service) start(ctx context.Context, accountID, conversationID uint64, k
 		if err != nil {
 			return err
 		}
+		size := 0
 		for _, m := range history {
+			if size += len(m.Content); size > maxHistory {
+				return apierr.ConversationFullError
+			}
 			messages = append(messages, llm.Message{Role: llm.Role(m.Role), Content: json.RawMessage(m.Content)})
 		}
 		messages = append(messages, user)
@@ -245,6 +253,8 @@ func clip(s string, n int) string {
 // the run's time limit.
 func outcome(ctx context.Context, err error) (status, code string) {
 	switch {
+	case errors.Is(err, agent.ErrRecord): // first: a cancel must not hide a gap in the audit log
+		return entity.RunFailed, CodeInternal
 	case ctx.Err() != nil:
 		return entity.RunCanceled, CodeCanceled
 	case errors.Is(err, context.DeadlineExceeded):

@@ -157,6 +157,16 @@ func TestOnlyACompleteRequestRunsTools(t *testing.T) {
 	assert.True(t, errors.Is(err, ErrModel))
 }
 
+func TestAnEmptyAnswerIsNoAnswer(t *testing.T) {
+	empty := func(context.Context, llm.Request, func(string)) (*llm.Response, error) {
+		return &llm.Response{Message: llm.Message{Role: llm.RoleAssistant, Content: json.RawMessage(`[]`)}, Stop: llm.StopEndTurn}, nil
+	}
+	for _, step := range []fake.Step{empty, fake.Say(" \n")} {
+		_, err := run(t, context.Background(), fake.New(step), &trace{})
+		assert.True(t, errors.Is(err, ErrModel))
+	}
+}
+
 func TestCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(20*time.Millisecond, cancel)
@@ -177,5 +187,6 @@ func TestARunWithoutItsAuditLogEnds(t *testing.T) {
 	m := fake.New(fake.Use(fake.Call("1", "a", `{}`)), fake.Say("never said"))
 	_, err := run(t, context.Background(), m, &trace{failOn: "1"}, simple("a", func(context.Context) (any, error) { return 1, nil }))
 	assert.ErrorContains(t, err, "audit down")
+	assert.True(t, errors.Is(err, ErrRecord))
 	assert.Len(t, m.Requests(), 1)
 }

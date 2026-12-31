@@ -245,7 +245,12 @@ func TestFailedRunsStayOutOfTheConversation(t *testing.T) {
 }
 
 func TestTimeoutAndCancel(t *testing.T) {
-	f := setup(t, fake.New(fake.Hang(), fake.Hang()), 50*time.Millisecond)
+	cctx, cancel := context.WithCancel(ctx)
+	leave := func(ctx context.Context, r llm.Request, onText func(string)) (*llm.Response, error) {
+		cancel()
+		return fake.Hang()(ctx, r, onText)
+	}
+	f := setup(t, fake.New(fake.Hang(), leave), 50*time.Millisecond)
 	c := f.conversation(irene)
 	r, err := f.Send(ctx, irene, c, "a", "hi", ignore)
 	require.NoError(t, err)
@@ -253,8 +258,6 @@ func TestTimeoutAndCancel(t *testing.T) {
 	assert.Equal(t, entity.RunFailed, f.run(r.ID).Status)
 
 	f.timeout = time.Minute
-	cctx, cancel := context.WithCancel(ctx)
-	time.AfterFunc(200*time.Millisecond, cancel)
 	r, err = f.Send(cctx, irene, c, "b", "hi", ignore)
 	require.NoError(t, err)
 	assert.Equal(t, entity.RunCanceled, f.run(r.ID).Status, "written after the employee left")
@@ -288,6 +291,26 @@ func TestAFullConversation(t *testing.T) {
 		SELECT ?, 'completed', 'fake', 'full-' || n, '', now(), now(), now() FROM generate_series(1, ?) n`, c, maxRuns).Error)
 	_, err := f.Send(ctx, irene, c, "a", "hi", ignore)
 	assert.Equal(t, apierr.CodeConversationFull, errorx.GetCode(err))
+}
+
+func TestALongConversationIsFull(t *testing.T) {
+	f := setup(t, fake.New(fake.Say(strings.Repeat("x", maxHistory))), time.Minute)
+	c := f.conversation(irene)
+	_, err := f.Send(ctx, irene, c, "a", "hi", ignore)
+	require.NoError(t, err)
+	_, err = f.Send(ctx, irene, c, "b", "hi", ignore)
+	assert.Equal(t, apierr.CodeConversationFull, errorx.GetCode(err))
+}
+
+// The employee leaves while the audit log cannot be written: the run must not
+// pass as a plain cancel.
+func TestACancelHidesNoGapInTheAuditLog(t *testing.T) {
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, cause := range []error{errors.New("db down"), context.DeadlineExceeded} {
+		status, code := outcome(canceled, errors.Mark(cause, agent.ErrRecord))
+		assert.Equal(t, [2]string{entity.RunFailed, CodeInternal}, [2]string{status, code})
+	}
 }
 
 func TestBadText(t *testing.T) {

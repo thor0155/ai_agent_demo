@@ -15,8 +15,12 @@ import (
 	"github.com/thor0155/go-framework/tracing"
 )
 
-// MaxList is the most entries a list returns: ITSM's largest page.
-const MaxList = 100
+// The most entries the lists return. Even with the longest titles and reasons
+// they fit into one tool result (agent.DefaultLimits).
+const (
+	MaxTickets        = 50
+	MaxAccessRequests = 30
+)
 
 type Client struct {
 	baseURL string
@@ -94,9 +98,9 @@ func get[T any](ctx context.Context, u *User, path string) (T, error) {
 
 func (u *User) Me(ctx context.Context) (Me, error) { return get[Me](ctx, u, "/me") }
 
-// Tickets are the user's newest MaxList; an empty status is every status.
+// Tickets are the user's newest MaxTickets; an empty status is every status.
 func (u *User) Tickets(ctx context.Context, status string) ([]TicketSummary, error) {
-	q := url.Values{"size": {strconv.Itoa(MaxList)}}
+	q := url.Values{"size": {strconv.Itoa(MaxTickets)}}
 	if status != "" {
 		q.Set("status", status)
 	}
@@ -111,7 +115,7 @@ func (u *User) AccessItems(ctx context.Context) ([]AccessItem, error) {
 	return get[[]AccessItem](ctx, u, "/access-items")
 }
 
-// AccessRequests are the user's newest MaxList.
+// AccessRequests are the user's newest MaxAccessRequests.
 func (u *User) AccessRequests(ctx context.Context) ([]AccessRequest, error) {
-	return get[[]AccessRequest](ctx, u, "/access-requests?size="+strconv.Itoa(MaxList))
+	return get[[]AccessRequest](ctx, u, "/access-requests?size="+strconv.Itoa(MaxAccessRequests))
 }

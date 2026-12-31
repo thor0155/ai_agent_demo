@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"aiagentdemo/agent/internal/llm"
@@ -35,6 +36,7 @@ var (
 	ErrModelCalls  = errors.New("no answer within the limit of model calls")
 	ErrOutputLimit = errors.New("the model's output was cut off")
 	ErrRefusal     = errors.New("the model declined to answer")
+	ErrRecord      = errors.New("a tool call could not be recorded")
 )
 
 type EventType string
@@ -130,6 +132,16 @@ func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 		res.Messages = append(res.Messages, resp.Message)
 		switch resp.Stop {
 		case llm.StopEndTurn:
+			// A model can end its turn with nothing, as a rule after tool
+			// results. That is no answer, and such a message must not stay in
+			// the conversation.
+			text, err := llm.Text(resp.Message)
+			if err != nil {
+				return res, errors.Mark(err, ErrModel)
+			}
+			if strings.TrimSpace(text) == "" {
+				return res, errors.Mark(errors.New("the model ended its turn without an answer"), ErrModel)
+			}
 			return res, nil
 		case llm.StopToolUse:
 		case llm.StopMaxTokens: // its tool calls may be cut off: none is run
@@ -188,7 +200,7 @@ func (l *Loop) runTools(ctx context.Context, in Input, calls []llm.ToolCall, all
 		in.OnEvent(Event{Type: EventToolEnd, CallID: d.record.Call.ID, Tool: d.record.Call.Name, Outcome: d.record.Outcome})
 		// also after a failure or a cancel: the call was made
 		if err := in.OnToolCall(context.WithoutCancel(ctx), d.record); err != nil && failed == nil {
-			failed = errors.Wrap(err, "record a tool call")
+			failed = errors.Mark(errors.Wrap(err, "record a tool call"), ErrRecord)
 		}
 	}
 	if failed == nil && ctx.Err() != nil {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"aiagentdemo/agent/internal/agent"
 	"aiagentdemo/agent/internal/client/itsm"
 	"aiagentdemo/agent/internal/tool"
 	"aiagentdemo/pkg/itsmapi"
@@ -66,10 +67,10 @@ func TestSchemas(t *testing.T) {
 func TestCallsAreMadeForTheCaller(t *testing.T) {
 	for _, tc := range []struct{ tool, input, body, uri, want string }{
 		{"get_my_profile", `{}`, `{"data":{"id":6,"name":"李怡君"}}`, "/me", "李怡君"},
-		{"list_my_tickets", `{"status":"open"}`, `{"data":[{"ticket_no":"IT-1001"}]}`, "/tickets?size=100&status=open", "IT-1001"},
+		{"list_my_tickets", `{"status":"open"}`, `{"data":[{"ticket_no":"IT-1001"}]}`, "/tickets?size=50&status=open", "IT-1001"},
 		{"get_ticket", `{"ticket_no":"IT-1001"}`, `{"data":{"ticket_no":"IT-1001","description":"壞了"}}`, "/tickets/IT-1001", "壞了"},
 		{"list_access_items", `{}`, `{"data":[{"code":"vpn"}]}`, "/access-items", "vpn"},
-		{"list_my_access_requests", `{}`, `{"data":[]}`, "/access-requests?size=100", `{"items":[],"truncated":false}`},
+		{"list_my_access_requests", `{}`, `{"data":[]}`, "/access-requests?size=30", `{"items":[],"truncated":false}`},
 	} {
 		set, got := server(t, 200, tc.body)
 		out, err := run(t, set, tc.tool, tc.input)
@@ -121,9 +122,20 @@ func TestItsmErrors(t *testing.T) {
 
 func isRefusal(err error) bool { _, ok := err.(*tool.Refusal); return ok }
 
-func TestLongListSaysItIsTruncated(t *testing.T) {
-	set, _ := server(t, 200, `{"data":[`+strings.TrimSuffix(strings.Repeat(`{},`, itsm.MaxList), ",")+`]}`)
+// The longest lists ITSM can hold fit into a tool result, and say that there
+// may be more.
+func TestLongLists(t *testing.T) {
+	entry := `{"title":"` + strings.Repeat("字", 200) + `"},`
+	set, _ := server(t, 200, `{"data":[`+strings.TrimSuffix(strings.Repeat(entry, itsm.MaxTickets), ",")+`]}`)
 	out, err := run(t, set, "list_my_tickets", `{}`)
 	require.NoError(t, err)
 	assert.Contains(t, out, `"truncated":true`)
+	assert.Less(t, len(out), agent.DefaultLimits.ToolResult)
+
+	entry = `{"reason":"` + strings.Repeat("字", 500) + `"},`
+	set, _ = server(t, 200, `{"data":[`+strings.TrimSuffix(strings.Repeat(entry, itsm.MaxAccessRequests), ",")+`]}`)
+	out, err = run(t, set, "list_my_access_requests", `{}`)
+	require.NoError(t, err)
+	assert.Contains(t, out, `"truncated":true`)
+	assert.Less(t, len(out), agent.DefaultLimits.ToolResult)
 }
