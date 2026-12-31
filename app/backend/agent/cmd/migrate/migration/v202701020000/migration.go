@@ -38,6 +38,7 @@ var up = []string{
 	// one open request for the same access at a time
 	`CREATE UNIQUE INDEX uq_approvals_open ON approvals (account_id, item_code) WHERE status IN ('pending', 'approved')`,
 	`CREATE INDEX idx_approvals_due ON approvals (next_attempt_at) WHERE status = 'approved'`,
+	`CREATE INDEX idx_approvals_account ON approvals (account_id, id DESC)`,
 }
 
 var GormMigration = &gormigrate.Migration{
