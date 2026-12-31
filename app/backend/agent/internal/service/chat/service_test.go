@@ -18,6 +18,7 @@ import (
 	"aiagentdemo/agent/internal/dao/rund"
 	"aiagentdemo/agent/internal/llm"
 	"aiagentdemo/agent/internal/llm/fake"
+	"aiagentdemo/agent/internal/model"
 	"aiagentdemo/agent/internal/model/entity"
 	"aiagentdemo/agent/internal/testdb"
 	"aiagentdemo/agent/internal/tool"
@@ -118,7 +119,7 @@ func TestAConversation(t *testing.T) {
 	r, err := f.Send(ctx, irene, c, "a", " 我的工單？ ", func(e agent.Event) { events = append(events, e.Type) })
 	require.NoError(t, err)
 	assert.Equal(t, "你有一張工單", r.Answer)
-	assert.Equal(t, []agent.EventType{agent.EventToolStart, agent.EventToolEnd, agent.EventText}, events)
+	assert.Equal(t, []agent.EventType{agent.EventStart, agent.EventToolStart, agent.EventToolEnd, agent.EventText}, events)
 	_, err = f.Send(ctx, irene, c, "b", "謝謝", ignore)
 	require.NoError(t, err)
 
@@ -282,6 +283,31 @@ func TestARunCutOffWithItsProcessBlocksNothing(t *testing.T) {
 	var n int64
 	require.NoError(t, f.gdb.Model(&entity.Message{}).Where("run_id = ?", old.ID).Count(&n).Error)
 	assert.Zero(t, n)
+}
+
+func TestListShowsARunCutOffAsInterrupted(t *testing.T) {
+	f := setup(t, fake.New(), time.Minute)
+	c := f.conversation(irene)
+	r := &entity.Run{ConversationID: c, Status: entity.RunRunning, Model: "fake", IdempotencyKey: "a", RequestHash: []byte{1},
+		StartedAt: now(), DeadlineAt: now().Add(time.Hour)}
+	require.NoError(t, f.gdb.Create(r).Error)
+	user, err := llm.UserText("hi")
+	require.NoError(t, err)
+	require.NoError(t, f.runs.AppendMessages(f.gdb, c, rows(r.ID, now(), []llm.Message{user})))
+	only := func() model.Message {
+		list, total, err := f.List(ctx, irene, c, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.EqualValues(t, 1, total)
+		return list[0]
+	}
+	assert.Equal(t, entity.RunRunning, only().Status)
+	require.NoError(t, f.gdb.Model(r).Update("deadline_at", now().Add(-time.Hour)).Error)
+	got := only()
+	assert.Equal(t, []string{entity.RunFailed, CodeInterrupted, "hi"}, []string{got.Status, got.ErrorCode, got.Text})
+
+	_, _, err = f.List(ctx, leo, c, 0, 10)
+	assert.Equal(t, errorx.ErrorCodeNotFound, errorx.GetCode(err))
 }
 
 func TestAFullConversation(t *testing.T) {

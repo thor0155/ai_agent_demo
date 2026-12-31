@@ -8,9 +8,10 @@ import (
 var ProvideSet = wire.NewSet(
 	NewAuthController,
 	NewConversationController,
+	NewMessageController,
 	ProvideHttpRouters,
 )
 
-func ProvideHttpRouters(a *authController, c *conversationController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{a, c}
+func ProvideHttpRouters(a *authController, c *conversationController, m *messageController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{a, c, m}
 }

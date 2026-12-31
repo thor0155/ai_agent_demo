@@ -22,6 +22,8 @@ type ConversationDao interface {
 	// LockOwned returns the account's conversation and locks it until the
 	// transaction ends, or returns nil when they have none with that ID.
 	LockOwned(tx *gorm.DB, accountID, id uint64) (*entity.Conversation, error)
+	// FindOwned is LockOwned without the lock.
+	FindOwned(db *gorm.DB, accountID, id uint64) (*entity.Conversation, error)
 	// Touch marks the conversation as used at that time. The caller must have
 	// checked whose it is (LockOwned).
 	Touch(db *gorm.DB, id uint64, at time.Time) error
@@ -54,9 +56,13 @@ func (*conversationDao) FindByKey(db *gorm.DB, accountID uint64, key string) (*e
 	return &c, nil
 }
 
-func (*conversationDao) LockOwned(tx *gorm.DB, accountID, id uint64) (*entity.Conversation, error) {
+func (d *conversationDao) LockOwned(tx *gorm.DB, accountID, id uint64) (*entity.Conversation, error) {
+	return d.FindOwned(tx.Clauses(clause.Locking{Strength: "UPDATE"}), accountID, id)
+}
+
+func (*conversationDao) FindOwned(db *gorm.DB, accountID, id uint64) (*entity.Conversation, error) {
 	var c entity.Conversation
-	res := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND account_id = ?", id, accountID).Limit(1).Find(&c)
+	res := db.Where("id = ? AND account_id = ?", id, accountID).Limit(1).Find(&c)
 	if res.Error != nil {
 		return nil, errors.WithStack(res.Error)
 	}

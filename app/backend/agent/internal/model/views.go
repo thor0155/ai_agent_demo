@@ -31,3 +31,10 @@ type Run struct {
 	ErrorCode string `json:"error_code,omitempty"`
 	Answer    string `json:"answer,omitempty"`
 }
+
+// Message is what the employee wrote, with the run that answered it.
+type Message struct {
+	Run
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
+}

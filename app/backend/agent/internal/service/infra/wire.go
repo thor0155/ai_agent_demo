@@ -11,4 +11,8 @@ var ProvideSet = wire.NewSet(
 	ProvideIssuer,
 	ProvideVerifier,
 	ProvideRateLimiter,
+	ProvideItsmClient,
+	ProvideTools,
+	ProvideModel,
+	ProvideLoop,
 )

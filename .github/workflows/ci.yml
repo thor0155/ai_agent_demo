@@ -191,7 +191,7 @@ jobs:
       - name: Start the stack
         id: stack
         run: |
-          task backend:up
+          task backend:up:fake # a scripted model: no key, no cost
           for port in 8091 8092; do
             curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "http://localhost:$port/readyz" > /dev/null
           done
@@ -204,15 +204,16 @@ jobs:
       - name: agent
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         run: task agent:e2e
+        env: { E2E_MODEL: "1" } # also the tests that send messages to the model
 
       - name: Collect the services' logs
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           cd app
-          docker compose --profile backend ps -a > "$RUNNER_TEMP/logs/ps.txt"
-          for s in $(docker compose --profile backend config --services); do
-            docker compose --profile backend logs --no-color "$s" > "$RUNNER_TEMP/logs/$s.log" 2>&1
+          docker compose --profile "*" ps -a > "$RUNNER_TEMP/logs/ps.txt"
+          for s in $(docker compose --profile "*" config --services); do
+            docker compose --profile "*" logs --no-color "$s" > "$RUNNER_TEMP/logs/$s.log" 2>&1
           done
       - name: Upload the logs
         if: failure()

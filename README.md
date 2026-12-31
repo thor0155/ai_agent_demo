@@ -14,21 +14,21 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: the ITSM service works, and the agent service has sign-in, conversations, its lookup tools and the tool-calling loop. The loop runs in tests with a scripted model; connecting Claude is next. Parts marked 📋 describe the plan.
+In development: employees can sign in and ask about their own tickets, access and profile; Claude answers as a stream. The agent cannot change anything yet. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
-| 2 | Agent looks up data, only what belongs to the signed-in user | 🚧 |
+| 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
 | 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice | 📋 |
 | 4 | Answers from documents, with their sources | 📋 |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
 
-✅ done · 🚧 in progress · 📋 planned
+✅ done · 📋 planned
 
 ## Architecture
 
-Planned: connecting the agent service to the model, the web pages, the queue in Redis, and vector search with pgvector.
+Planned: the web pages, the queue in Redis, and vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -43,12 +43,17 @@ flowchart LR
 
 Each service has its own database and account. The agent reaches IT data only through the ITSM API.
 
+How each service works, with flow charts (in Traditional Chinese):
+
+- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, tables, limits
+- [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
+
 ## AI
 
 | Use | Choice | Status |
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
-| The agent's model | Claude, called through Anthropic's Go SDK (`anthropic-sdk-go/v2`). The phase 5 evaluation decides which Claude model, by accuracy, latency and cost | 📋 |
+| The agent's model | Claude Opus 5.6 through Anthropic's Go SDK (`anthropic-sdk-go/v2`); `MODEL_NAME` sets another one. The phase 5 evaluation compares models by accuracy, latency and cost | ✅ |
 | Embeddings for document search | Not chosen yet; the vectors go into pgvector | 📋 |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.
@@ -67,17 +72,20 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 - Go 1.27.5+
 - [Task](https://taskfile.dev/) 3.x
 - Docker with Compose
+- For real answers, a Claude API key or sign-in. Each message is billed. Without one, a scripted stand-in runs the whole stack
 
 ## Quick start
 
 ### A. Everything in containers
 
 ```bash
-cp .env.example .env          # optional: development defaults are built in
+cp .env.example .env          # set ANTHROPIC_API_KEY in it
 task docker:up                # builds the images, then starts the database, migrations, sample data and services
 curl localhost:8091/readyz    # itsm
 curl localhost:8092/readyz    # agent
 ```
+
+Without an API key, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」 and ticket numbers, and does whatever it is told, so it also shows the permission checks at work.
 
 A database volume from before the agent service lacks its database: run `task docker:infra docker:postgres:init` once first.
 
@@ -91,6 +99,7 @@ task itsm:migrate             # create the tables
 task itsm:seed                # load the sample data, the same every time (-- --reset replaces what is there)
 task itsm:run
 task agent:migrate agent:seed  # in another terminal: the same for the agent
+ant auth login                # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 task agent:run
 ```
 
@@ -100,6 +109,7 @@ task agent:run
 task backend:test             # unit and integration tests (PostgreSQL and Redis in testcontainers)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
 task itsm:e2e agent:e2e       # end-to-end, against the running stack
+E2E_MODEL=1 task agent:e2e    # also sends messages: billed, unless the stack runs with backend:up:fake
 ```
 
 ## Agent API
@@ -107,10 +117,13 @@ task itsm:e2e agent:e2e       # end-to-end, against the running stack
 Under http://localhost:8092/api/agent/v1. Each user of the sample data has a demo account with the password `demo-password-1` (`DEMO_PASSWORD` sets another one before the accounts are first loaded).
 
 ```bash
-curl localhost:8092/api/agent/v1/auth/login -d '{"email": "irene.lee@example.com", "password": "demo-password-1"}'
+API=http://localhost:8092/api/agent/v1
+TOKEN=$(curl -s $API/auth/login -d '{"email": "irene.lee@example.com", "password": "demo-password-1"}' | jq -r .data.access_token)
+ID=$(curl -s $API/conversations -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: c-$(date +%s)" -d '{"title": "demo"}' | jq .data.id)
+curl -N $API/conversations/$ID/messages -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: m-$(date +%s)" -d '{"text": "列出我的工單"}'
 ```
 
-The other calls carry the `access_token` as `Authorization: Bearer <token>`.
+Every call but the sign-in carries the `access_token` as `Authorization: Bearer <token>`.
 
 | Method | Path | Use |
 |---|---|---|
@@ -118,7 +131,8 @@ The other calls carry the `access_token` as `Authorization: Bearer <token>`.
 | POST | `/auth/logout` | Revoke every token of the account |
 | GET | `/conversations` | The account's own conversations, the last used first, by page |
 | POST | `/conversations` | Start one: `{"title"}` and an `Idempotency-Key`; 201 when created now, 200 for a repeated request |
-| GET, POST | `/conversations/:id/messages` | Read the messages; send one and stream the answer 📋 |
+| GET | `/conversations/:id/messages` | The messages with their answers, the newest first, by page |
+| POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
 
 ## ITSM API
 
@@ -155,11 +169,11 @@ app/
 │   ├── go.work.example       local workspace template: task backend:work
 │   ├── pkg/                  project conventions: API error codes, idempotency keys, ITSM headers, keygen
 │   ├── itsm/                 mock IT system: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
-│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm
+│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm; cmd/fakemodel
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them
-docs/                         code review guidelines
+docs/                         how each service works, code review guidelines
 resources/taskfiles/          Task includes (backend, service, docker)
 taskfile.yaml                 entry point: task --list
 .secrets/                     development secrets (task keys:generate, not committed)

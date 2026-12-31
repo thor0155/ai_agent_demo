@@ -1,6 +1,6 @@
 // Package rund reads and writes runs, with their messages and tool calls. The
 // caller must have checked whose conversation it is
-// (conversationd.LockOwned).
+// (conversationd.LockOwned, FindOwned).
 package rund
 
 import (
@@ -33,6 +33,13 @@ type RunDao interface {
 	// order.
 	History(db *gorm.DB, conversationID uint64) ([]*entity.Message, error)
 	RunMessages(db *gorm.DB, runID uint64) ([]*entity.Message, error)
+
+	// List returns a page of the conversation's runs, the newest first, and
+	// how many there are.
+	List(db *gorm.DB, conversationID uint64, offset, limit int) ([]*entity.Run, int64, error)
+	// Ends returns the first and the last message of each run, in order: the
+	// question and, for a completed run, the answer.
+	Ends(db *gorm.DB, runIDs []uint64) ([]*entity.Message, error)
 
 	CreateToolCall(db *gorm.DB, c *entity.ToolCall) error
 }
@@ -109,6 +116,25 @@ func (*runDao) History(db *gorm.DB, conversationID uint64) ([]*entity.Message, e
 func (*runDao) RunMessages(db *gorm.DB, runID uint64) ([]*entity.Message, error) {
 	var list []*entity.Message
 	err := db.Where("run_id = ?", runID).Order("seq").Find(&list).Error
+	return list, errors.WithStack(err)
+}
+
+func (*runDao) List(db *gorm.DB, conversationID uint64, offset, limit int) ([]*entity.Run, int64, error) {
+	q := db.Model(&entity.Run{}).Where("conversation_id = ?", conversationID)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, errors.WithStack(err)
+	}
+	var list []*entity.Run
+	err := q.Order("id DESC").Offset(offset).Limit(limit).Find(&list).Error
+	return list, total, errors.WithStack(err)
+}
+
+func (*runDao) Ends(db *gorm.DB, runIDs []uint64) ([]*entity.Message, error) {
+	var list []*entity.Message
+	err := db.Where(`(run_id, seq) IN (SELECT run_id, MIN(seq) FROM messages WHERE run_id IN ? GROUP BY run_id
+		UNION SELECT run_id, MAX(seq) FROM messages WHERE run_id IN ? GROUP BY run_id)`, runIDs, runIDs).
+		Order("seq").Find(&list).Error
 	return list, errors.WithStack(err)
 }
 

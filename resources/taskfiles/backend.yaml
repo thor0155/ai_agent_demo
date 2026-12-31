@@ -26,6 +26,15 @@ tasks:
     cmds:
       - docker compose --profile backend up -d
 
+  up:fake:
+    desc: "backend:up with a scripted stand-in for the model API: no API key, no cost"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    deps: [":keys:generate"]
+    cmds:
+      - docker compose --profile fakemodel build
+      # set here, not under env: a real key in .env must not win
+      - ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake docker compose --profile backend --profile fakemodel up -d
+
   wire:
     desc: Generate wire code for every service
     cmds:

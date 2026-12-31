@@ -20,6 +20,9 @@ agent:
   # <repo>/.secrets, created by `task keys:generate`
   jwtPrivateKeyFile: ${JWT_PRIVATE_KEY_FILE:../../../.secrets/agent-jwt.key}
   jwtPublicKeyFile: ${JWT_PUBLIC_KEY_FILE:../../../.secrets/agent-jwt.pub}
+  itsm:
+    url: ${ITSM_URL:http://127.0.0.1:8091}
+    internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
   rateLimitMultiplier: ${RATE_LIMIT_MULTIPLIER:100}
 
 log:

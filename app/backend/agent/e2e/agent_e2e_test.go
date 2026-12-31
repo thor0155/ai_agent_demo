@@ -22,17 +22,26 @@ import (
 )
 
 func client(opts ...httpx.ClientOption) *httpx.Client {
-	return httpx.NewClient(cmp.Or(os.Getenv("AGENT_URL"), "http://localhost:8092")+"/api/agent/v1", 10*time.Second, opts...)
+	return httpx.NewClient(baseURL(), 10*time.Second, opts...)
+}
+
+func baseURL() string {
+	return cmp.Or(os.Getenv("AGENT_URL"), "http://localhost:8092") + "/api/agent/v1"
 }
 
 func signIn(t *testing.T, email string, opts ...httpx.ClientOption) *httpx.Client {
+	t.Helper()
+	return client(append(opts, httpx.WithHeader("Authorization", "Bearer "+accessToken(t, email)))...)
+}
+
+func accessToken(t *testing.T, email string) string {
 	t.Helper()
 	var s struct {
 		AccessToken string `json:"access_token"`
 	}
 	body := map[string]string{"email": email, "password": cmp.Or(os.Getenv("DEMO_PASSWORD"), "demo-password-1")}
 	require.NoError(t, client().Do(context.Background(), http.MethodPost, "/auth/login", body, &s))
-	return client(append(opts, httpx.WithHeader("Authorization", "Bearer "+s.AccessToken))...)
+	return s.AccessToken
 }
 
 func TestSignInAndConversations(t *testing.T) {

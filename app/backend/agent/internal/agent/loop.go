@@ -42,6 +42,7 @@ var (
 type EventType string
 
 const (
+	EventStart     EventType = "start"      // the run begins
 	EventText      EventType = "text"       // more of the answer's text
 	EventToolStart EventType = "tool_start" // a tool call begins
 	EventToolEnd   EventType = "tool_end"   // a tool call ended, with its outcome
