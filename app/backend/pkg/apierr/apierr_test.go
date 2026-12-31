@@ -22,6 +22,8 @@ func TestStatuses(t *testing.T) {
 		{ApprovalRequiredError, http.StatusForbidden},
 		{InvalidApproverError, http.StatusForbidden},
 		{IdempotencyKeyReusedError, http.StatusConflict},
+		{RunInProgressError, http.StatusConflict},
+		{ConversationFullError, http.StatusConflict},
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		status, _ := httpx.StatusOf(c, tc.err)

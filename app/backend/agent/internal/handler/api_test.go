@@ -6,53 +6,40 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"aiagentdemo/agent/cmd/migrate/migration"
-	"aiagentdemo/agent/cmd/migrate/seed"
 	"aiagentdemo/agent/internal/dao/accountd"
 	"aiagentdemo/agent/internal/dao/conversationd"
 	"aiagentdemo/agent/internal/handler"
 	"aiagentdemo/agent/internal/model"
 	"aiagentdemo/agent/internal/service/auth"
 	"aiagentdemo/agent/internal/service/conversations"
+	"aiagentdemo/agent/internal/testdb"
 	"aiagentdemo/pkg/idempotency"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/authx"
-	"github.com/thor0155/go-framework/db/postgres"
 	"github.com/thor0155/go-framework/httpserver"
 	"github.com/thor0155/go-framework/httpx"
 	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
-	gormpostgres "gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 const (
-	password = "test-password-1"
+	password = testdb.Password
 	irene    = "irene.lee@example.com"
 	leo      = "leo.tsai@example.com"
 )
 
 var (
-	env = testenv.Postgres{Init: func(db *gorm.DB) error {
-		if err := gormigrate.New(db, gormigrate.DefaultOptions, migration.GetGormMigrations()).Migrate(); err != nil {
-			return err
-		}
-		_, err := seed.Load(db, password, false)
-		return err
-	}}
+	env      = testenv.Postgres{Init: testdb.Init}
 	redisEnv testenv.Redis
 )
 
@@ -64,23 +51,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// component is the service's own postgres component on the test database.
-func component(t *testing.T) postgres.DB {
-	t.Helper()
-	u, err := url.Parse(env.DB(t).Dialector.(*gormpostgres.Dialector).DSN)
-	require.NoError(t, err)
-	port, err := strconv.Atoi(u.Port())
-	require.NoError(t, err)
-	pw, _ := u.User.Password()
-	cfg := &postgres.Config{Active: true, Host: u.Hostname(), Port: port, User: u.User.Username(), Password: pw,
-		DBName: strings.TrimPrefix(u.Path, "/"), SSLMode: "disable"}
-	cfg.ApplyDefaults()
-	db := postgres.New(cfg, nil, zap.NewNop())
-	require.NoError(t, db.Init())
-	t.Cleanup(func() { assert.NoError(t, db.Close(context.Background())) })
-	return db
-}
-
 // api is the service's HTTP API on the demo accounts. Each has its own Redis
 // keys, so the rate limits of one test do not reach another.
 type api struct {
@@ -90,7 +60,7 @@ type api struct {
 }
 
 func newAPI(t *testing.T, rateScale int64) *api {
-	db, rdb := component(t), redisEnv.Client(t)
+	db, rdb := testdb.Component(t, &env), redisEnv.Client(t)
 	client := func() redis.UniversalClient { return rdb }
 	pub, key, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)

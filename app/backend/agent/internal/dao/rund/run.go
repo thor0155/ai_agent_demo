@@ -1,0 +1,117 @@
+// Package rund reads and writes runs, with their messages and tool calls. The
+// caller must have checked whose conversation it is
+// (conversationd.LockOwned).
+package rund
+
+import (
+	"time"
+
+	"aiagentdemo/agent/internal/model/entity"
+
+	"github.com/cockroachdb/errors"
+	"gorm.io/gorm"
+)
+
+type RunDao interface {
+	// FindByKey returns the conversation's run with the idempotency key, or
+	// nil when there is none.
+	FindByKey(db *gorm.DB, conversationID uint64, key string) (*entity.Run, error)
+	// ExpireRunning fails a run that is still running after its deadline: its
+	// process is gone.
+	ExpireRunning(db *gorm.DB, conversationID uint64, now time.Time, errorCode string) error
+	HasRunning(db *gorm.DB, conversationID uint64) (bool, error)
+	CountCompleted(db *gorm.DB, conversationID uint64) (int64, error)
+	Create(db *gorm.DB, r *entity.Run) error
+	// Finish writes how the run ended and reports true, or reports false when
+	// it is not running any more.
+	Finish(db *gorm.DB, r *entity.Run) (bool, error)
+
+	// AppendMessages numbers the messages after the conversation's last one
+	// and inserts them.
+	AppendMessages(db *gorm.DB, conversationID uint64, messages []*entity.Message) error
+	// History returns the messages of the conversation's completed runs, in
+	// order.
+	History(db *gorm.DB, conversationID uint64) ([]*entity.Message, error)
+	RunMessages(db *gorm.DB, runID uint64) ([]*entity.Message, error)
+
+	CreateToolCall(db *gorm.DB, c *entity.ToolCall) error
+}
+
+type runDao struct{}
+
+func NewRunDao() RunDao { return &runDao{} }
+
+func (*runDao) FindByKey(db *gorm.DB, conversationID uint64, key string) (*entity.Run, error) {
+	var r entity.Run
+	res := db.Where("conversation_id = ? AND idempotency_key = ?", conversationID, key).Limit(1).Find(&r)
+	if res.Error != nil {
+		return nil, errors.WithStack(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, nil
+	}
+	return &r, nil
+}
+
+func (*runDao) ExpireRunning(db *gorm.DB, conversationID uint64, now time.Time, errorCode string) error {
+	return errors.WithStack(db.Model(&entity.Run{}).
+		Where("conversation_id = ? AND status = ? AND deadline_at < ?", conversationID, entity.RunRunning, now).
+		Updates(map[string]any{"status": entity.RunFailed, "error_code": errorCode, "finished_at": now}).Error)
+}
+
+func (*runDao) HasRunning(db *gorm.DB, conversationID uint64) (bool, error) {
+	n, err := count(db, conversationID, entity.RunRunning)
+	return n > 0, err
+}
+
+func (*runDao) CountCompleted(db *gorm.DB, conversationID uint64) (int64, error) {
+	return count(db, conversationID, entity.RunCompleted)
+}
+
+func count(db *gorm.DB, conversationID uint64, status string) (int64, error) {
+	var n int64
+	err := db.Model(&entity.Run{}).Where("conversation_id = ? AND status = ?", conversationID, status).Count(&n).Error
+	return n, errors.WithStack(err)
+}
+
+func (*runDao) Create(db *gorm.DB, r *entity.Run) error { return errors.WithStack(db.Create(r).Error) }
+
+func (*runDao) Finish(db *gorm.DB, r *entity.Run) (bool, error) {
+	res := db.Model(r).Where("status = ?", entity.RunRunning).
+		Select("status", "error_code", "model_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "finished_at").
+		Updates(r)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*runDao) AppendMessages(db *gorm.DB, conversationID uint64, messages []*entity.Message) error {
+	if len(messages) == 0 {
+		return nil
+	}
+	var last int
+	if err := db.Model(&entity.Message{}).Where("conversation_id = ?", conversationID).
+		Select("COALESCE(MAX(seq), 0)").Scan(&last).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	for i, m := range messages {
+		m.ConversationID, m.Seq = conversationID, last+1+i
+	}
+	return errors.WithStack(db.Create(&messages).Error)
+}
+
+func (*runDao) History(db *gorm.DB, conversationID uint64) ([]*entity.Message, error) {
+	var list []*entity.Message
+	err := db.Where("conversation_id = ? AND run_id IN (?)", conversationID,
+		db.Model(&entity.Run{}).Select("id").Where("conversation_id = ? AND status = ?", conversationID, entity.RunCompleted)).
+		Order("seq").Find(&list).Error
+	return list, errors.WithStack(err)
+}
+
+func (*runDao) RunMessages(db *gorm.DB, runID uint64) ([]*entity.Message, error) {
+	var list []*entity.Message
+	err := db.Where("run_id = ?", runID).Order("seq").Find(&list).Error
+	return list, errors.WithStack(err)
+}
+
+func (*runDao) CreateToolCall(db *gorm.DB, c *entity.ToolCall) error {
+	return errors.WithStack(db.Create(c).Error)
+}
