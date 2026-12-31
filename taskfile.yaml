@@ -22,6 +22,9 @@ includes:
   itsm:
     taskfile: ./resources/taskfiles/service.yaml
     vars: { SERVICE: itsm }
+  agent:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: agent }
   docker:
     taskfile: ./resources/taskfiles/docker.yaml
 
@@ -31,9 +34,11 @@ tasks:
       - task --list
 
   keys:generate:
-    desc: Create development secrets in .secrets/ (the internal token); keeps existing files
+    desc: Create development secrets in .secrets/ (the internal token, the JWT key pair); keeps existing files
     dir: "{{.BACKEND_DIR}}/pkg"
     status:
       - test -f ../../../.secrets/internal.token
+      - test -f ../../../.secrets/agent-jwt.key
+      - test -f ../../../.secrets/agent-jwt.pub
     cmds:
       - go run ./cmd/keygen -dir ../../../.secrets

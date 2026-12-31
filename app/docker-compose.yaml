@@ -1,9 +1,9 @@
 # AI Agent Demo: local full stack.
-#   task docker:infra     # database only (profile infra)
-#   task docker:forward   # port-forward the database to 127.0.0.1 (for `go run`)
-#   task docker:up        # build, then database, migrations, sample data, services
-# The database publishes no port: reach it with `task docker:postgres`
-# (docker exec) or `task docker:forward`.
+#   task docker:infra     # data stores only (profile infra)
+#   task docker:forward   # port-forward them to 127.0.0.1 (for `go run`)
+#   task docker:up        # build, then data stores, migrations, sample data, services
+# The data stores publish no port: reach them with `task docker:postgres`
+# and docker:redis (docker exec) or `task docker:forward`.
 # Secrets default to development values; override them in the root .env.
 
 name: ai-agent-demo

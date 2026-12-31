@@ -21,7 +21,8 @@ mention it as a finding.
   separate repository `github.com/thor0155/go-framework` (required at a tagged
   version; no project rules): config, db, lifecycle (`obj`), errorx, authx,
   httpserver and httpx (Gin). `pkg/` (`aiagentdemo/pkg`) holds this project's
-  shared rules: `apierr` (error codes), `itsmapi` (headers of the ITSM API),
+  shared rules: `apierr` (error codes), `idempotency` (the key of a write),
+  `itsmapi` (headers of the ITSM API),
   `keygen`. `go.work` is local and not committed. Each service is a module
   with `cmd/server`, `cmd/migrate`, `configs/` and
   `internal/{handler,service,dao,model}`. Dependency injection with Google Wire
@@ -32,8 +33,9 @@ mention it as a finding.
 - `itsm`: a mock of the company's IT system (users, tickets, access
   requests). Its callers are other services, which send the internal token and
   the user they act for (`X-Acting-User`).
-- `agent` (planned): the AI agent. It calls the model API directly, with its
-  own tool-calling loop and no agent framework.
+- `agent`: the AI agent. Employees sign in (JWT, revoked through a token
+  version in Redis) and keep conversations. Planned: it calls the model API
+  directly, with its own tool-calling loop and no agent framework.
 - Service boundaries: each service owns its own PostgreSQL database. No
   service may read or write another service's database; the agent reaches IT
   data through the ITSM API only.

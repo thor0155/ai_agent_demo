@@ -9,27 +9,35 @@ vars:
 
 tasks:
   infra:
-    desc: Start the database only (PostgreSQL); no ports are published
+    desc: Start the data stores only (PostgreSQL, Redis); no ports are published
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     cmds:
       - docker compose --profile infra up -d --wait
 
-  # Like `kubectl port-forward`: a throwaway socat container on the compose
+  # Like `kubectl port-forward`: throwaway socat containers on the compose
   # network, bound to 127.0.0.1 only.
   forward:
-    desc: Port-forward the database to 127.0.0.1 (for `go run`); stop with docker:forward:stop
+    desc: Port-forward PostgreSQL and Redis to 127.0.0.1 (for `go run`); stop with docker:forward:stop
+    cmds:
+      - task: forward:one
+        vars: { NAME: postgres, HOST_PORT: "${POSTGRES_HOST_PORT:-15432}", PORT: 5432 }
+      - task: forward:one
+        vars: { NAME: redis, HOST_PORT: "${REDIS_HOST_PORT:-16379}", PORT: 6379 }
+
+  forward:one:
+    internal: true
     status:
-      - docker ps --filter "name=^agent-fwd-postgres$" --format x | grep -q x
+      - docker ps --filter "name=^agent-fwd-{{.NAME}}$" --format x | grep -q x
     cmds:
       - >-
-        docker run -d --rm --name agent-fwd-postgres --network {{.NETWORK}}
-        -p 127.0.0.1:${POSTGRES_HOST_PORT:-15432}:9000 {{.SOCAT_IMAGE}}
-        TCP-LISTEN:9000,fork,reuseaddr TCP:postgres:5432 >/dev/null
+        docker run -d --rm --name agent-fwd-{{.NAME}} --network {{.NETWORK}}
+        -p 127.0.0.1:{{.HOST_PORT}}:9000 {{.SOCAT_IMAGE}}
+        TCP-LISTEN:9000,fork,reuseaddr TCP:{{.NAME}}:{{.PORT}} >/dev/null
 
   forward:stop:
-    desc: Stop the port-forward
+    desc: Stop the port-forwards
     cmds:
-      - docker rm -f agent-fwd-postgres >/dev/null 2>&1 || true
+      - docker rm -f agent-fwd-postgres agent-fwd-redis >/dev/null 2>&1 || true
 
   postgres:
     desc: "psql as the superuser, e.g. task docker:postgres -- itsm_db"
@@ -37,6 +45,13 @@ tasks:
     interactive: true
     cmds:
       - docker compose exec postgres psql -U postgres {{.CLI_ARGS}}
+
+  redis:
+    desc: "redis-cli, e.g. task docker:redis -- keys 'agent:*'"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    interactive: true
+    cmds:
+      - docker compose exec redis redis-cli {{.CLI_ARGS}}
 
   postgres:init:
     desc: "Re-run the PostgreSQL init script (idempotent): creates databases and users added since the volume was created"
@@ -60,7 +75,7 @@ tasks:
     desc: Stop every container of the stack (keeps volumes)
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     cmds:
-      - task: forward:stop # it holds the network
+      - task: forward:stop # they hold the network
       - "{{.COMPOSE}} down"
 
   reset:

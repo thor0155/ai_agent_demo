@@ -1,6 +1,8 @@
 // Package itsmapi is what the ITSM service and its callers must agree on.
 package itsmapi
 
+import "aiagentdemo/pkg/idempotency"
+
 const (
 	// PathPrefix is where the API lives.
 	PathPrefix = "/api/itsm/v1"
@@ -10,7 +12,7 @@ const (
 	HeaderActingUser = "X-Acting-User"
 	// HeaderIdempotencyKey names a write, so that sending it again does not
 	// run it again. Keys belong to the acting user.
-	HeaderIdempotencyKey = "Idempotency-Key"
+	HeaderIdempotencyKey = idempotency.Header
 	// MaxIdempotencyKey is the longest key, in bytes.
-	MaxIdempotencyKey = 128
+	MaxIdempotencyKey = idempotency.MaxKey
 )

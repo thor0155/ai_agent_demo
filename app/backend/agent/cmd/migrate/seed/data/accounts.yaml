@@ -1,0 +1,22 @@
+# The demo accounts: the users of the ITSM sample data
+# (itsm/cmd/migrate/seed/data/users.yaml), in its order, with their ITSM IDs.
+- { itsm_user_id: 1, email: jason.chen@example.com }
+- { itsm_user_id: 2, email: tina.lin@example.com }
+- { itsm_user_id: 3, email: ming.wang@example.com }
+- { itsm_user_id: 4, email: susan.chang@example.com }
+- { itsm_user_id: 5, email: jay.huang@example.com }
+- { itsm_user_id: 6, email: irene.lee@example.com }
+- { itsm_user_id: 7, email: hank.wu@example.com }
+- { itsm_user_id: 8, email: howard.liu@example.com }
+- { itsm_user_id: 9, email: leo.tsai@example.com }
+- { itsm_user_id: 10, email: peggy.yang@example.com }
+- { itsm_user_id: 11, email: yvonne.hsu@example.com }
+- { itsm_user_id: 12, email: kevin.cheng@example.com }
+- { itsm_user_id: 13, email: carol.hsieh@example.com }
+- { itsm_user_id: 14, email: gary.kuo@example.com }
+- { itsm_user_id: 15, email: sharon.hung@example.com }
+- { itsm_user_id: 16, email: brian.tseng@example.com }
+- { itsm_user_id: 17, email: elsa.chiu@example.com }
+- { itsm_user_id: 18, email: wade.liao@example.com }
+- { itsm_user_id: 19, email: cindy.lai@example.com }
+- { itsm_user_id: 20, email: sean.chou@example.com }

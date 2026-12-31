@@ -23,8 +23,9 @@ RUN go install github.com/google/wire/cmd/wire@v0.7.0
 WORKDIR /src
 COPY pkg/go.mod pkg/go.sum ./pkg/
 COPY itsm/go.mod itsm/go.sum ./itsm/
+COPY agent/go.mod agent/go.sum ./agent/
 RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod \
-    for s in itsm; do (cd $s && go mod download) || exit 1; done
+    for s in itsm agent; do (cd $s && go mod download) || exit 1; done
 
 # Every service's commands, compiled without the build metadata, so the
 # build below, whose -X values change on every build, finds the compiled
@@ -33,7 +34,7 @@ RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod \
 FROM deps AS compile
 COPY . .
 RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod --mount=type=cache,id=go-build,target=/root/.cache/go-build \
-    for s in itsm; do \
+    for s in itsm agent; do \
       (cd $s && wire ./cmd/... && go build ./cmd/...) || exit 1; \
     done
 

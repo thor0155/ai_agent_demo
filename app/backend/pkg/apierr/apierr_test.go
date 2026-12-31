@@ -18,6 +18,7 @@ func TestStatuses(t *testing.T) {
 		err  error
 		want int
 	}{
+		{InvalidCredentialsError, http.StatusUnauthorized},
 		{ApprovalRequiredError, http.StatusForbidden},
 		{InvalidApproverError, http.StatusForbidden},
 		{IdempotencyKeyReusedError, http.StatusConflict},

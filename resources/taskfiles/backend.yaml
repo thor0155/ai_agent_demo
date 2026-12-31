@@ -2,7 +2,7 @@ version: "3"
 
 vars:
   # Go modules of this repository (go-framework is an external dependency)
-  MODULES: pkg itsm
+  MODULES: pkg itsm agent
   # the versions .github/workflows/ci.yml runs
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0
@@ -20,7 +20,7 @@ tasks:
       - docker compose --profile backend build
 
   up:
-    desc: "Start the backend: database, migrations, sample data and every service (compose profile backend)"
+    desc: "Start the backend: data stores, migrations, sample data and every service (compose profile backend)"
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     deps: [":keys:generate"]
     cmds:
@@ -30,6 +30,7 @@ tasks:
     desc: Generate wire code for every service
     cmds:
       - task: :itsm:wire
+      - task: :agent:wire
 
   work:
     desc: Create the local go.work (from go.work.example) unless it exists
