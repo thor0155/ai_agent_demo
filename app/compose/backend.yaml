@@ -1,5 +1,5 @@
 # The backend (profile backend): every service, after its migration and
-# sample data. The database is in infra.yaml.
+# sample data. The data stores are in infra.yaml.
 # Included by ../docker-compose.yaml, with app/ as the project directory:
 # relative paths start there.
 
@@ -54,3 +54,46 @@ services:
     ports: ["127.0.0.1:8091:8080"]
     depends_on:
       itsm-seed: { condition: service_completed_successfully }
+
+  agent-migrate:
+    image: agent-demo-agent-migrate:${TAG:-latest}
+    profiles: [backend]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: agent, CMD: migrate }
+    command: ["migrate"]
+    environment: &agent-migrate-env
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD:-agent_dev_pw}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-demo-password-1}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # loads the demo accounts into an empty database, and does nothing otherwise
+  agent-seed:
+    image: agent-demo-agent-migrate:${TAG:-latest}
+    pull_policy: never # agent-migrate builds it
+    profiles: [backend]
+    command: ["seed"]
+    environment: *agent-migrate-env
+    depends_on:
+      agent-migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  agent:
+    image: agent-demo-agent-server:${TAG:-latest}
+    profiles: [backend]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: agent, CMD: server }
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD:-agent_dev_pw}
+      DB_REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev_pw}
+      RATE_LIMIT_MULTIPLIER: ${RATE_LIMIT_MULTIPLIER:-100} # for repeated test runs
+    volumes: ["../.secrets:/secrets:ro"]
+    ports: ["127.0.0.1:8092:8080"]
+    depends_on:
+      agent-seed: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }

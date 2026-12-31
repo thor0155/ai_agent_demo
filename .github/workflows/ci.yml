@@ -8,7 +8,7 @@
 # does not.
 #
 # - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
-#   the unit tests with -race. The tests start PostgreSQL with testcontainers
+#   the unit tests with -race. The tests start PostgreSQL and Redis with testcontainers
 #   (go-framework testenv); the runner's Docker serves it. testenv skips when
 #   Docker is missing, so a skipped test fails the job: in CI they must run.
 #   Only the modules that changed; a change to pkg or to the shared
@@ -78,6 +78,10 @@ jobs:
               - "app/backend/.golangci.yml"
             go-itsm:
               - "app/backend/itsm/**"
+            go-agent:
+              - "app/backend/agent/**"
+              # the accounts must match them (a test compares the files)
+              - "app/backend/itsm/cmd/migrate/seed/data/users.yaml"
             e2e:
               - "app/backend/**"
               - "app/infra/**"
@@ -90,7 +94,7 @@ jobs:
         env:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
         run: |
-          go_all='["pkg","itsm"]'
+          go_all='["pkg","itsm","agent"]'
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             go=$go_all e2e=false # new advisories, unchanged code
           elif jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
@@ -188,13 +192,18 @@ jobs:
         id: stack
         run: |
           task backend:up
-          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8091/readyz > /dev/null
+          for port in 8091 8092; do
+            curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "http://localhost:$port/readyz" > /dev/null
+          done
 
       # Each suite runs even when an earlier one failed, so one run shows
       # every failure.
       - name: itsm
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         run: task itsm:e2e
+      - name: agent
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task agent:e2e
 
       - name: Collect the services' logs
         if: failure()

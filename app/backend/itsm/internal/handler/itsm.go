@@ -9,10 +9,10 @@ import (
 	"aiagentdemo/itsm/internal/service/infra"
 	"aiagentdemo/itsm/internal/service/tickets"
 	"aiagentdemo/itsm/internal/service/users"
+	"aiagentdemo/pkg/idempotency"
 	"aiagentdemo/pkg/itsmapi"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -96,9 +96,9 @@ func (ctrl *itsmController) listRequests(c *gin.Context) error {
 // createRequest answers 201 when the access was given now, 200 when the
 // request had already been carried out.
 func (ctrl *itsmController) createRequest(c *gin.Context) error {
-	key := c.GetHeader(itsmapi.HeaderIdempotencyKey)
-	if key == "" || len(key) > itsmapi.MaxIdempotencyKey {
-		return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "missing or too long "+itsmapi.HeaderIdempotencyKey)
+	key, err := idempotency.Key(c)
+	if err != nil {
+		return err
 	}
 	var req access.Request
 	if err := httpx.Bind(c, &req); err != nil {

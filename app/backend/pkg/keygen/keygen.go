@@ -22,5 +22,9 @@ func Generate(dir string, log io.Writer) error {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		return errors.WithStack(err)
 	}
+	// signs the employees' access tokens
+	if err := g.ApplyEd25519Pair("agent-jwt"); err != nil {
+		return err
+	}
 	return g.ApplyRandomSecret("internal.token", 32) // the services' shared token
 }

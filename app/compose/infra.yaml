@@ -1,5 +1,5 @@
-# The database (profiles infra and backend): PostgreSQL with one database per
-# service. Included by ../docker-compose.yaml, with app/ as the project
+# The data stores (profiles infra and backend): PostgreSQL with one database
+# per service, and the agent's Redis. Included by ../docker-compose.yaml, with app/ as the project
 # directory: relative paths start there.
 
 services:
@@ -10,6 +10,7 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_pw}
       ITSM_DB_PASSWORD: ${ITSM_DB_PASSWORD:-itsm_dev_pw}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:-agent_dev_pw}
       TZ: UTC
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -20,6 +21,21 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+
+  # Token versions and rate limits, in memory alone: after a restart everyone
+  # signs in again.
+  redis:
+    image: redis:7-alpine
+    profiles: [infra, backend]
+    command: ["sh", "-c", 'exec redis-server --save "" --requirepass "$$REDIS_PASSWORD"']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev_pw}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-redis_dev_pw} # redis-cli signs in with it
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
 volumes:
   postgres-data:

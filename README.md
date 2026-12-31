@@ -14,12 +14,12 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: the ITSM service works, and the agent service is next. Parts marked 📋 describe the plan.
+In development: the ITSM service works, and the agent service has sign-in and conversations, but no AI yet. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
-| 2 | Agent looks up data, only what belongs to the signed-in user | 📋 |
+| 2 | Agent looks up data, only what belongs to the signed-in user | 🚧 |
 | 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice | 📋 |
 | 4 | Answers from documents, with their sources | 📋 |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
@@ -28,7 +28,7 @@ In development: the ITSM service works, and the agent service is next. Parts mar
 
 ## Architecture
 
-The ITSM service and its database exist; the agent service, Redis and the pages are planned.
+The calls from the agent to the model and to ITSM, and the web pages, are planned.
 
 ```mermaid
 flowchart LR
@@ -76,26 +76,49 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 cp .env.example .env          # optional: development defaults are built in
 task docker:up                # builds the images, then starts the database, migrations, sample data and services
 curl localhost:8091/readyz    # itsm
+curl localhost:8092/readyz    # agent
 ```
 
-### B. Database in a container, services with `go run`
+A database volume from before the agent service lacks its database: run `task docker:infra docker:postgres:init` once first.
+
+### B. Data stores in containers, services with `go run`
 
 ```bash
 task backend:work             # local go.work, with a go-framework checkout next to this repository
 task docker:infra
-task docker:forward           # port-forward PostgreSQL to 127.0.0.1:15432
+task docker:forward           # port-forward PostgreSQL to 127.0.0.1:15432 and Redis to 127.0.0.1:16379
 task itsm:migrate             # create the tables
 task itsm:seed                # load the sample data, the same every time (-- --reset replaces what is there)
 task itsm:run
+task agent:migrate agent:seed  # in another terminal: the same for the agent
+task agent:run
 ```
 
 ### Tests
 
 ```bash
-task backend:test             # unit and integration tests (PostgreSQL in testcontainers)
+task backend:test             # unit and integration tests (PostgreSQL and Redis in testcontainers)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
-task itsm:e2e                 # end-to-end, against the running stack
+task itsm:e2e agent:e2e       # end-to-end, against the running stack
 ```
+
+## Agent API
+
+Under http://localhost:8092/api/agent/v1. Each user of the sample data has a demo account with the password `demo-password-1` (`DEMO_PASSWORD` sets another one before the accounts are first loaded).
+
+```bash
+curl localhost:8092/api/agent/v1/auth/login -d '{"email": "irene.lee@example.com", "password": "demo-password-1"}'
+```
+
+The other calls carry the `access_token` as `Authorization: Bearer <token>`.
+
+| Method | Path | Use |
+|---|---|---|
+| POST | `/auth/login` | Sign in; rate limited by address and by account |
+| POST | `/auth/logout` | Revoke every token of the account |
+| GET | `/conversations` | The account's own conversations, the last used first, by page |
+| POST | `/conversations` | Start one: `{"title"}` and an `Idempotency-Key`; 201 when created now, 200 for a repeated request |
+| GET, POST | `/conversations/:id/messages` | Read the messages; send one and stream the answer 📋 |
 
 ## ITSM API
 
@@ -130,9 +153,9 @@ Both Claude workflows need the [Claude GitHub App](https://github.com/apps/claud
 app/
 ├── backend/                  one shared Dockerfile; every service is its own Go module
 │   ├── go.work.example       local workspace template: task backend:work
-│   ├── pkg/                  project conventions: API error codes, ITSM headers, keygen
+│   ├── pkg/                  project conventions: API error codes, idempotency keys, ITSM headers, keygen
 │   ├── itsm/                 mock IT system: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
-│   └── agent/                AI agent 📋
+│   └── agent/                AI agent, the same layout: sign-in and conversations; the AI is 📋
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them
