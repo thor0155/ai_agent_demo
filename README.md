@@ -28,7 +28,7 @@ In development: the ITSM service works, and the agent service has sign-in and co
 
 ## Architecture
 
-The calls from the agent to the model and to ITSM, and the web pages, are planned.
+Planned: the calls from the agent to the model and to ITSM, the web pages, the queue in Redis, and vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ flowchart LR
     A -->|tool calls| L[Model API]
     A -->|"HTTP: internal token<br/>+ acting user"| I["ITSM service<br/>(mock IT system)"]
     A --> ADB[("PostgreSQL agent_db<br/>pgvector")]
-    A --> R[("Redis<br/>queue")]
+    A --> R[("Redis<br/>token versions,<br/>rate limits, queue")]
     I --> IDB[("PostgreSQL itsm_db")]
 ```
 

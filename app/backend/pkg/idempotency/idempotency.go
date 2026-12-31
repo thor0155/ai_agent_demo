@@ -5,6 +5,8 @@
 package idempotency
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"github.com/thor0155/go-framework/errorx"
 )
@@ -15,11 +17,12 @@ const (
 	MaxKey = 128
 )
 
-// Key returns the request's key; a write without one is refused.
+// Key returns the request's key, of visible ASCII characters; a write without
+// one is refused.
 func Key(c *gin.Context) (string, error) {
 	key := c.GetHeader(Header)
-	if key == "" || len(key) > MaxKey {
-		return "", errorx.Errorf(errorx.ErrorCodeInvalidRequest, "missing or too long "+Header)
+	if key == "" || len(key) > MaxKey || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return "", errorx.Errorf(errorx.ErrorCodeInvalidRequest, "missing or invalid "+Header)
 	}
 	return key, nil
 }

@@ -270,3 +270,19 @@ func TestConversationIsCreatedOnce(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, a.start(gary, key, "x").Status)
 	}
 }
+
+func TestBadInputIsRefused(t *testing.T) {
+	a := newAPI(t, 1)
+	token := a.token("cindy.lai@example.com")
+	huge := strings.Repeat("a", 1<<20)
+	// read no further than the limit, whatever the client sends
+	body := strings.NewReader(`{"email":"x","password":"` + huge + `"}`)
+	w := httptest.NewRecorder()
+	a.h.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), "POST", handler.PathPrefix+"/auth/login", body))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Greater(t, body.Len(), 1<<19, "most of the body stays unread")
+
+	assert.Equal(t, http.StatusBadRequest, a.start(token, "bad-1", huge).Status)
+	assert.Equal(t, http.StatusBadRequest, a.start(token, "bad-1", "a\x00b").Status)
+	assert.Equal(t, http.StatusBadRequest, a.login("a\x00b", password).Status)
+}

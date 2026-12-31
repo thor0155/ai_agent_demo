@@ -2,12 +2,14 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"aiagentdemo/agent/internal/service/conversations"
 	"aiagentdemo/pkg/idempotency"
 
 	"github.com/gin-gonic/gin"
 	"github.com/thor0155/go-framework/authx"
+	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -21,7 +23,7 @@ func NewConversationController(s *conversations.Service, v *authx.Verifier) *con
 }
 
 func (ctrl *conversationController) Register(rg *gin.RouterGroup) {
-	g := rg.Group(PathPrefix+"/conversations", httpx.RequireAuth(ctrl.verifier))
+	g := rg.Group(PathPrefix+"/conversations", limitBody, httpx.RequireAuth(ctrl.verifier))
 	g.GET("", httpx.Handle(ctrl.list))
 	g.POST("", httpx.Handle(ctrl.create))
 }
@@ -62,6 +64,9 @@ func (ctrl *conversationController) create(c *gin.Context) error {
 	var req createConversationRequest
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
+	}
+	if strings.ContainsRune(req.Title, 0) { // PostgreSQL stores no NUL
+		return errorx.InvalidRequestError
 	}
 	conv, created, err := ctrl.conversations.Create(c.Request.Context(), id, key, req.Title)
 	if err != nil {

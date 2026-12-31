@@ -24,12 +24,13 @@ func NewAccountDao() AccountDao { return &accountDao{} }
 
 func (*accountDao) FindByEmail(db *gorm.DB, email string) (*entity.Account, error) {
 	var a entity.Account
-	err := db.Where("email = ?", email).Take(&a).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+	// not Take: gorm logs its "record not found" with the email in it
+	res := db.Where("email = ?", email).Limit(1).Find(&a)
+	if res.Error != nil {
+		return nil, errors.WithStack(res.Error)
 	}
-	if err != nil {
-		return nil, errors.WithStack(err)
+	if res.RowsAffected == 0 {
+		return nil, nil
 	}
 	return &a, nil
 }

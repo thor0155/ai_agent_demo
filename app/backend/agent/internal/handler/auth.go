@@ -28,13 +28,13 @@ func NewAuthController(a *auth.Service, v *authx.Verifier, l *httpx.RateLimiter)
 }
 
 func (ctrl *authController) Register(rg *gin.RouterGroup) {
-	g := rg.Group(PathPrefix + "/auth")
+	g := rg.Group(PathPrefix+"/auth", limitBody)
 	g.POST("/login", ctrl.limiter.ByIP("login-ip", loginIPLimit), httpx.Handle(ctrl.login))
 	g.POST("/logout", httpx.RequireAuth(ctrl.verifier), httpx.Handle(ctrl.logout))
 }
 
 type loginRequest struct {
-	Email    string `json:"email" binding:"required,max=254"`
+	Email    string `json:"email" binding:"required,max=254,printascii"`
 	Password string `json:"password" binding:"required,max=128"`
 }
 
