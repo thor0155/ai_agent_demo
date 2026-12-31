@@ -92,8 +92,23 @@ services:
       DB_POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD:-agent_dev_pw}
       DB_REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev_pw}
       RATE_LIMIT_MULTIPLIER: ${RATE_LIMIT_MULTIPLIER:-100} # for repeated test runs
+      # without a key the service runs, and every message fails (ModelFailed)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-} # set by task backend:up:fake
+      MODEL_NAME: ${MODEL_NAME:-claude-opus-5-6}
+      MODEL_EFFORT: ${MODEL_EFFORT:-medium}
     volumes: ["../.secrets:/secrets:ro"]
     ports: ["127.0.0.1:8092:8080"]
     depends_on:
+      itsm: { condition: service_started }
       agent-seed: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+
+  # A stand-in for the model API, with fixed rules: the stack without an API
+  # key (task backend:up:fake)
+  fakemodel:
+    image: agent-demo-agent-fakemodel:${TAG:-latest}
+    profiles: [fakemodel]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: agent, CMD: fakemodel }

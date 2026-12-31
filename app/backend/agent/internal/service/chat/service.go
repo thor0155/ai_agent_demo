@@ -95,6 +95,7 @@ func (s *Service) Send(ctx context.Context, accountID, conversationID uint64, ke
 		return s.replay(ctx, run)
 	}
 
+	onEvent(agent.Event{Type: agent.EventStart})
 	runCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	res, runErr := s.loop.Run(runCtx, agent.Input{
@@ -115,6 +116,57 @@ func (s *Service) Send(ctx context.Context, accountID, conversationID uint64, ke
 		return nil, err
 	}
 	return view(run, res.Messages)
+}
+
+// List returns a page of the conversation's messages, the newest first, and
+// how many there are.
+func (s *Service) List(ctx context.Context, accountID, conversationID uint64, offset, limit int) ([]model.Message, int64, error) {
+	db := s.db.Session().WithContext(ctx)
+	c, err := s.conversations.FindOwned(db, accountID, conversationID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if c == nil {
+		return nil, 0, errorx.NotFoundError
+	}
+	runs, total, err := s.runs.List(db, c.ID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]model.Message, 0, len(runs)) // empty, never null
+	if len(runs) == 0 {
+		return out, total, nil
+	}
+	ids := make([]uint64, 0, len(runs))
+	for _, r := range runs {
+		ids = append(ids, r.ID)
+	}
+	stored, err := s.runs.Ends(db, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	ends := make(map[uint64][]llm.Message, len(runs))
+	for _, m := range stored {
+		ends[m.RunID] = append(ends[m.RunID], llm.Message{Role: llm.Role(m.Role), Content: json.RawMessage(m.Content)})
+	}
+	for _, r := range runs {
+		if len(ends[r.ID]) == 0 {
+			return nil, 0, errors.Newf("run %d has no message", r.ID)
+		}
+		if r.Status == entity.RunRunning && r.DeadlineAt.Before(now()) {
+			r.Status, r.ErrorCode = entity.RunFailed, CodeInterrupted // as the next message will write it
+		}
+		run, err := view(r, ends[r.ID])
+		if err != nil {
+			return nil, 0, err
+		}
+		text, err := llm.Text(ends[r.ID][0])
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, model.Message{Run: *run, Text: text, CreatedAt: r.StartedAt})
+	}
+	return out, total, nil
 }
 
 // start opens a run and returns it with the conversation to send, or, for a

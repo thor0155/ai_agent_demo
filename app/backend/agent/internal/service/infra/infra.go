@@ -1,14 +1,23 @@
 // Package infra builds the shared building blocks of the agent service from
-// its config: the token issuer and verifier, the token version store and the
-// rate limiter.
+// its config: the token issuer and verifier, the token version store, the
+// rate limiter, and the agent with its model and its tools.
 package infra
 
 import (
+	"aiagentdemo/agent/internal/agent"
+	"aiagentdemo/agent/internal/client/itsm"
 	"aiagentdemo/agent/internal/config"
+	"aiagentdemo/agent/internal/llm"
+	"aiagentdemo/agent/internal/llm/claude"
+	"aiagentdemo/agent/internal/tool"
+	"aiagentdemo/agent/internal/tool/itsmtool"
 
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/httpx"
+	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/tracing"
+	"go.uber.org/zap"
 )
 
 const (
@@ -41,4 +50,22 @@ func ProvideVerifier(cfg *config.Config, versions authx.TokenVersionStore) (*aut
 
 func ProvideRateLimiter(cfg *config.Config, rdb db.RedisDB) *httpx.RateLimiter {
 	return httpx.NewRateLimiter(rdb.Client, redisPrefix+"rl:").Scaled(cfg.RateLimitMultiplier)
+}
+
+func ProvideItsmClient(cfg *config.Config, tr tracing.HTTPClientBinder) (*itsm.Client, error) {
+	token, err := security.ReadSecretFile(cfg.Itsm.InternalTokenFile)
+	if err != nil {
+		return nil, err
+	}
+	return itsm.New(cfg.Itsm.URL, token, cfg.Itsm.Timeout, tr), nil
+}
+
+func ProvideTools(c *itsm.Client) (*tool.Set, error) { return tool.NewSet(itsmtool.New(c)...) }
+
+func ProvideModel(cfg *config.Config, log *zap.Logger) (llm.Model, error) {
+	return claude.New(cfg.Model, log)
+}
+
+func ProvideLoop(m llm.Model, tools *tool.Set, log *zap.Logger) *agent.Loop {
+	return agent.NewLoop(m, tools, agent.DefaultLimits, log)
 }

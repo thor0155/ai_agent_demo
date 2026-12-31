@@ -37,13 +37,15 @@ mention it as a finding.
   version in Redis) and keep conversations. `internal/agent` is its own
   tool-calling loop (no agent framework), `internal/tool` what the model can
   ask for, `internal/llm` the model behind an interface (`fake` in tests).
-  Planned: Claude behind that interface, and the messages API.
+  `internal/llm/claude` calls Claude; `internal/llm/fakeapi` (`cmd/fakemodel`)
+  is a stand-in for its API that CI's end-to-end tests use.
 - Service boundaries: each service owns its own PostgreSQL database. No
   service may read or write another service's database; the agent reaches IT
   data through the ITSM API only.
 - `app/docker-compose.yaml` (includes `app/compose/*.yaml`): the local stack.
-- `README.md`: status, design rules, API and layout. Code that contradicts it
-  needs it updated.
+- `README.md`: status, design rules, API and layout; `docs/agent.md` and
+  `docs/itsm.md`: how each service works, with flow charts. Code that
+  contradicts them needs them updated.
 
 ## How to review
 

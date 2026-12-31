@@ -3,6 +3,7 @@ package dao
 import (
 	"aiagentdemo/agent/internal/dao/accountd"
 	"aiagentdemo/agent/internal/dao/conversationd"
+	"aiagentdemo/agent/internal/dao/rund"
 
 	"github.com/google/wire"
 )
@@ -10,4 +11,5 @@ import (
 var ProvideSet = wire.NewSet(
 	accountd.ProvideSet,
 	conversationd.ProvideSet,
+	rund.ProvideSet,
 )

@@ -12,13 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"aiagentdemo/agent/internal/agent"
 	"aiagentdemo/agent/internal/dao/accountd"
 	"aiagentdemo/agent/internal/dao/conversationd"
+	"aiagentdemo/agent/internal/dao/rund"
 	"aiagentdemo/agent/internal/handler"
+	"aiagentdemo/agent/internal/llm/fake"
 	"aiagentdemo/agent/internal/model"
 	"aiagentdemo/agent/internal/service/auth"
+	"aiagentdemo/agent/internal/service/chat"
 	"aiagentdemo/agent/internal/service/conversations"
 	"aiagentdemo/agent/internal/testdb"
+	"aiagentdemo/agent/internal/tool"
 	"aiagentdemo/pkg/idempotency"
 
 	"github.com/gin-gonic/gin"
@@ -51,7 +56,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// api is the service's HTTP API on the demo accounts. Each has its own Redis
+// api is the service's HTTP API on the demo accounts, with a model that
+// follows the script given to newAPI. Each has its own Redis
 // keys, so the rate limits of one test do not reach another.
 type api struct {
 	t   *testing.T
@@ -59,7 +65,7 @@ type api struct {
 	rdb redis.UniversalClient
 }
 
-func newAPI(t *testing.T, rateScale int64) *api {
+func newAPI(t *testing.T, rateScale int64, model ...fake.Step) *api {
 	db, rdb := testdb.Component(t, &env), redisEnv.Client(t)
 	client := func() redis.UniversalClient { return rdb }
 	pub, key, err := ed25519.GenerateKey(nil)
@@ -69,8 +75,13 @@ func newAPI(t *testing.T, rateScale int64) *api {
 	limiter := httpx.NewRateLimiter(client, t.Name()+":rl:").Scaled(rateScale)
 	a := auth.NewService(db, accountd.NewAccountDao(), authx.NewIssuer(key, "test", "employee", time.Hour), versions, limiter)
 	c := conversations.NewService(db, conversationd.NewConversationDao())
+	tools, err := tool.NewSet()
+	require.NoError(t, err)
+	loop := agent.NewLoop(fake.New(model...), tools, agent.DefaultLimits, zap.NewNop())
+	m := chat.NewService(db, accountd.NewAccountDao(), conversationd.NewConversationDao(), rund.NewRunDao(), loop, time.Minute, zap.NewNop())
 	h := httpserver.NewGinRouter(zap.NewNop(), &httpserver.HttpServerConfig{}, handler.ProvideHttpRouters(
-		handler.NewAuthController(a, verifier, limiter), handler.NewConversationController(c, verifier)), nil, nil)
+		handler.NewAuthController(a, verifier, limiter), handler.NewConversationController(c, verifier),
+		handler.NewMessageController(m, verifier, limiter)), nil, nil)
 	return &api{t: t, h: h, rdb: rdb}
 }
 
