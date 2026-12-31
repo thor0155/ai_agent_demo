@@ -3,6 +3,8 @@
 package conversationd
 
 import (
+	"time"
+
 	"aiagentdemo/agent/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
@@ -17,6 +19,12 @@ type ConversationDao interface {
 	// FindByKey returns the conversation the account created with the
 	// idempotency key, or nil when there is none.
 	FindByKey(db *gorm.DB, accountID uint64, key string) (*entity.Conversation, error)
+	// LockOwned returns the account's conversation and locks it until the
+	// transaction ends, or returns nil when they have none with that ID.
+	LockOwned(tx *gorm.DB, accountID, id uint64) (*entity.Conversation, error)
+	// Touch marks the conversation as used at that time. The caller must have
+	// checked whose it is (LockOwned).
+	Touch(db *gorm.DB, id uint64, at time.Time) error
 	// List returns a page of the account's conversations, the last used
 	// first, and how many there are.
 	List(db *gorm.DB, accountID uint64, offset, limit int) ([]*entity.Conversation, int64, error)
@@ -44,6 +52,22 @@ func (*conversationDao) FindByKey(db *gorm.DB, accountID uint64, key string) (*e
 		return nil, errors.WithStack(err)
 	}
 	return &c, nil
+}
+
+func (*conversationDao) LockOwned(tx *gorm.DB, accountID, id uint64) (*entity.Conversation, error) {
+	var c entity.Conversation
+	res := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND account_id = ?", id, accountID).Limit(1).Find(&c)
+	if res.Error != nil {
+		return nil, errors.WithStack(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, nil
+	}
+	return &c, nil
+}
+
+func (*conversationDao) Touch(db *gorm.DB, id uint64, at time.Time) error {
+	return errors.WithStack(db.Model(&entity.Conversation{}).Where("id = ?", id).Update("updated_at", at).Error)
 }
 
 func (*conversationDao) List(db *gorm.DB, accountID uint64, offset, limit int) ([]*entity.Conversation, int64, error) {

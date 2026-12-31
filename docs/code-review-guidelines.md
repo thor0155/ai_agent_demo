@@ -34,8 +34,10 @@ mention it as a finding.
   requests). Its callers are other services, which send the internal token and
   the user they act for (`X-Acting-User`).
 - `agent`: the AI agent. Employees sign in (JWT, revoked through a token
-  version in Redis) and keep conversations. Planned: it calls the model API
-  directly, with its own tool-calling loop and no agent framework.
+  version in Redis) and keep conversations. `internal/agent` is its own
+  tool-calling loop (no agent framework), `internal/tool` what the model can
+  ask for, `internal/llm` the model behind an interface (`fake` in tests).
+  Planned: Claude behind that interface, and the messages API.
 - Service boundaries: each service owns its own PostgreSQL database. No
   service may read or write another service's database; the agent reaches IT
   data through the ITSM API only.

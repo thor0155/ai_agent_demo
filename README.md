@@ -14,7 +14,7 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: the ITSM service works, and the agent service has sign-in and conversations, but no AI yet. Parts marked 📋 describe the plan.
+In development: the ITSM service works, and the agent service has sign-in, conversations, its lookup tools and the tool-calling loop. The loop runs in tests with a scripted model; connecting Claude is next. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -28,7 +28,7 @@ In development: the ITSM service works, and the agent service has sign-in and co
 
 ## Architecture
 
-Planned: the calls from the agent to the model and to ITSM, the web pages, the queue in Redis, and vector search with pgvector.
+Planned: connecting the agent service to the model, the web pages, the queue in Redis, and vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 
 | Rule | How |
 |---|---|
-| The backend checks permissions, never the model | The user comes from the sign-in, not from the model's tool arguments, and ITSM filters by that user again |
+| The backend checks permissions, never the model | The user comes from the sign-in, not from the model's tool arguments, and ITSM filters by that user again. Tests let a scripted model do what an attacker wants, and check that no other user's data comes back |
 | High-risk actions wait for a person | The risk level is stored in the database. ITSM refuses a high-risk request without the approval of the requester's manager |
 | No action runs twice | Every write carries an `Idempotency-Key`: the same request again returns the first result, and a different request with the same key is refused (409) |
 | Answers name their sources | When the documents do not hold the answer, the agent says it does not know |
@@ -155,7 +155,7 @@ app/
 │   ├── go.work.example       local workspace template: task backend:work
 │   ├── pkg/                  project conventions: API error codes, idempotency keys, ITSM headers, keygen
 │   ├── itsm/                 mock IT system: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
-│   └── agent/                AI agent, the same layout: sign-in and conversations; the AI is 📋
+│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them

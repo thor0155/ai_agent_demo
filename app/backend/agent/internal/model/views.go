@@ -22,3 +22,12 @@ type Conversation struct {
 func NewConversation(c *entity.Conversation) Conversation {
 	return Conversation{ID: c.ID, Title: c.Title, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
 }
+
+// Run is how a message was answered. A run that is not completed has no
+// answer and says why in ErrorCode.
+type Run struct {
+	ID        uint64 `json:"id"`
+	Status    string `json:"status"`
+	ErrorCode string `json:"error_code,omitempty"`
+	Answer    string `json:"answer,omitempty"`
+}

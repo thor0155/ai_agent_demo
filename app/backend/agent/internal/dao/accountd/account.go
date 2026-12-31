@@ -13,6 +13,8 @@ type AccountDao interface {
 	// FindByEmail returns the account, or nil when there is none. The email
 	// must be in lower case.
 	FindByEmail(db *gorm.DB, email string) (*entity.Account, error)
+	// FindByID returns the account, or nil when there is none.
+	FindByID(db *gorm.DB, id uint64) (*entity.Account, error)
 	// BumpTokenVersion raises the account's token version and returns the new
 	// one.
 	BumpTokenVersion(db *gorm.DB, id uint64) (uint32, error)
@@ -23,9 +25,17 @@ type accountDao struct{}
 func NewAccountDao() AccountDao { return &accountDao{} }
 
 func (*accountDao) FindByEmail(db *gorm.DB, email string) (*entity.Account, error) {
+	return find(db.Where("email = ?", email))
+}
+
+func (*accountDao) FindByID(db *gorm.DB, id uint64) (*entity.Account, error) {
+	return find(db.Where("id = ?", id))
+}
+
+func find(db *gorm.DB) (*entity.Account, error) {
 	var a entity.Account
 	// not Take: gorm logs its "record not found" with the email in it
-	res := db.Where("email = ?", email).Limit(1).Find(&a)
+	res := db.Limit(1).Find(&a)
 	if res.Error != nil {
 		return nil, errors.WithStack(res.Error)
 	}
