@@ -9,7 +9,9 @@ import (
 	"aiagentdemo/agent/internal/config"
 	"aiagentdemo/agent/internal/llm"
 	"aiagentdemo/agent/internal/llm/claude"
+	"aiagentdemo/agent/internal/service/access"
 	"aiagentdemo/agent/internal/tool"
+	"aiagentdemo/agent/internal/tool/accesstool"
 	"aiagentdemo/agent/internal/tool/itsmtool"
 
 	"github.com/thor0155/go-framework/authx"
@@ -60,7 +62,9 @@ func ProvideItsmClient(cfg *config.Config, tr tracing.HTTPClientBinder) (*itsm.C
 	return itsm.New(cfg.Itsm.URL, token, cfg.Itsm.Timeout, tr), nil
 }
 
-func ProvideTools(c *itsm.Client) (*tool.Set, error) { return tool.NewSet(itsmtool.New(c)...) }
+func ProvideTools(c *itsm.Client, a *access.Service) (*tool.Set, error) {
+	return tool.NewSet(append(itsmtool.New(c), accesstool.New(a)...)...)
+}
 
 func ProvideModel(cfg *config.Config, log *zap.Logger) (llm.Model, error) {
 	return claude.New(cfg.Model, log)

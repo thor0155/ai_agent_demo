@@ -83,3 +83,38 @@ type ToolCall struct {
 }
 
 func (*ToolCall) TableName() string { return "tool_calls" }
+
+const (
+	RiskLow  = "low"
+	RiskHigh = "high"
+
+	ApprovalPending  = "pending"  // waits for the approver
+	ApprovalApproved = "approved" // to be carried out in ITSM
+	ApprovalExecuted = "executed" // ITSM has given the access
+	ApprovalFailed   = "failed"   // ITSM has refused it
+)
+
+// Approval is a request for access and the decision on it. A low-risk one has
+// no approver. IdempotencyKey is sent to ITSM with every attempt, so that the
+// access is given once.
+type Approval struct {
+	ID             uint64 `gorm:"primaryKey"`
+	RunID          uint64 // the message that led to it
+	AccountID      uint64
+	Account        *Account
+	ApproverID     *uint64
+	Approver       *Account
+	ItemCode       string
+	ItemName       string
+	RiskLevel      string
+	Reason         string
+	Status         string
+	ErrorCode      string
+	IdempotencyKey string
+	Attempts       int
+	NextAttemptAt  time.Time
+	CreatedAt      time.Time
+	FinishedAt     *time.Time
+}
+
+func (*Approval) TableName() string { return "approvals" }

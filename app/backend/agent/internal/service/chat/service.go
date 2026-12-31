@@ -99,7 +99,7 @@ func (s *Service) Send(ctx context.Context, accountID, conversationID uint64, ke
 	runCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	res, runErr := s.loop.Run(runCtx, agent.Input{
-		Caller:     tool.Caller{AccountID: account.ID, ItsmUserID: account.ItsmUserID},
+		Caller:     tool.Caller{AccountID: account.ID, ItsmUserID: account.ItsmUserID, RunID: run.ID},
 		Messages:   messages,
 		OnEvent:    onEvent,
 		OnToolCall: s.record(run.ID, account.ID),

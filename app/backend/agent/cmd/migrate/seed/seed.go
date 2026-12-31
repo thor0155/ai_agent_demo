@@ -51,7 +51,7 @@ func Load(db *gorm.DB, password string, reset bool) (bool, error) {
 			return nil
 		}
 		// also when empty: RESTART IDENTITY makes the IDs start at 1
-		if err := tx.Exec("TRUNCATE tool_calls, messages, runs, conversations, accounts RESTART IDENTITY").Error; err != nil {
+		if err := tx.Exec("TRUNCATE approvals, tool_calls, messages, runs, conversations, accounts RESTART IDENTITY").Error; err != nil {
 			return errors.WithStack(err)
 		}
 		loaded = true

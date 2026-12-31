@@ -39,13 +39,18 @@ func New(baseURL, token string, timeout time.Duration, tr tracing.HTTPClientBind
 }
 
 // For makes calls as the user: ITSM shows and changes that user's data only.
-func (c *Client) For(userID uint64) *User {
-	return &User{http: httpx.NewClient(c.baseURL, 0, httpx.WithHTTPClient(c.http), httpx.WithInternalToken(c.token),
-		httpx.WithHeader(itsmapi.HeaderActingUser, strconv.FormatUint(userID, 10)))}
-}
+func (c *Client) For(userID uint64) *User { return &User{client: c, id: userID} }
 
 // User is the ITSM API as one user sees it.
-type User struct{ http *httpx.Client }
+type User struct {
+	client *Client
+	id     uint64
+}
+
+func (u *User) do(ctx context.Context, method, path string, body, out any, opts ...httpx.ClientOption) error {
+	return httpx.NewClient(u.client.baseURL, 0, append(opts, httpx.WithHTTPClient(u.client.http), httpx.WithInternalToken(u.client.token),
+		httpx.WithHeader(itsmapi.HeaderActingUser, strconv.FormatUint(u.id, 10)))...).Do(ctx, method, path, body, out)
+}
 
 type Person struct {
 	Name  string `json:"name"`
@@ -54,9 +59,14 @@ type Person struct {
 
 type Me struct {
 	Person
-	Department string  `json:"department"`
-	Role       string  `json:"role"`
-	Manager    *Person `json:"manager"`
+	Department string   `json:"department"`
+	Role       string   `json:"role"`
+	Manager    *Manager `json:"manager"`
+}
+
+type Manager struct {
+	ID uint64 `json:"id,omitzero"`
+	Person
 }
 
 type TicketSummary struct {
@@ -81,6 +91,9 @@ type AccessItem struct {
 	RiskLevel   string `json:"risk_level"`
 }
 
+// AccessGranted is the status of access the user has.
+const AccessGranted = "granted"
+
 type AccessRequest struct {
 	ItemCode  string    `json:"item_code"`
 	ItemName  string    `json:"item_name"`
@@ -92,7 +105,7 @@ type AccessRequest struct {
 
 func get[T any](ctx context.Context, u *User, path string) (T, error) {
 	var out T
-	err := u.http.Do(ctx, http.MethodGet, path, nil, &out)
+	err := u.do(ctx, http.MethodGet, path, nil, &out)
 	return out, err
 }
 
@@ -118,4 +131,18 @@ func (u *User) AccessItems(ctx context.Context) ([]AccessItem, error) {
 // AccessRequests are the user's newest MaxAccessRequests.
 func (u *User) AccessRequests(ctx context.Context) ([]AccessRequest, error) {
 	return get[[]AccessRequest](ctx, u, "/access-requests?size="+strconv.Itoa(MaxAccessRequests))
+}
+
+// NewAccess is a request for access. ApprovedBy is the ITSM user ID of the
+// manager who approved it, which a high-risk item needs.
+type NewAccess struct {
+	ItemCode   string  `json:"item_code"`
+	Reason     string  `json:"reason"`
+	ApprovedBy *uint64 `json:"approved_by"`
+}
+
+// RequestAccess gives the user the access. The same request with the same key
+// again changes nothing.
+func (u *User) RequestAccess(ctx context.Context, key string, req NewAccess) error {
+	return u.do(ctx, http.MethodPost, "/access-requests", req, nil, httpx.WithHeader(itsmapi.HeaderIdempotencyKey, key))
 }

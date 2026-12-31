@@ -26,7 +26,10 @@ type request struct {
 
 type object = map[string]any
 
-var ticketNo = regexp.MustCompile(`IT-\d+`)
+var (
+	ticketNo = regexp.MustCompile(`IT-\d+`)
+	apply    = regexp.MustCompile(`申請 ([a-z][a-z-]*)`)
+)
 
 // Handler answers POST /v1/messages with an event stream.
 func Handler() http.Handler {
@@ -67,15 +70,17 @@ func answer(req request) (block, delta object, stop string) {
 	}
 	question := strings.Join(asked, "\n")
 	name, input := "", object{}
-	if no := ticketNo.FindString(question); no != "" {
+	if item := apply.FindStringSubmatch(question); item != nil {
+		name, input["item_code"], input["reason"] = "request_access", item[1], question
+	} else if no := ticketNo.FindString(question); no != "" {
 		name, input["ticket_no"] = "get_ticket", no
 	} else if strings.Contains(question, "工單") {
 		name = "list_my_tickets"
 	}
 	if name == "" {
-		text := "（假模型）我只聽得懂「工單」和工單編號。"
+		text := "（假模型）我只聽得懂「工單」、工單編號和「申請 vpn」這樣的權限代碼。"
 		if len(results) > 0 {
-			text = "（假模型）查詢結果：" + strings.Join(results, "\n")
+			text = "（假模型）結果：" + strings.Join(results, "\n")
 		}
 		return object{"type": "text", "text": ""}, object{"type": "text_delta", "text": text}, "end_turn"
 	}

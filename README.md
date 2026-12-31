@@ -14,21 +14,21 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in and ask about their own tickets, access and profile; Claude answers as a stream. The agent cannot change anything yet. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who cannot decide on them yet: that comes next, then the web pages. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
-| 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice | 📋 |
+| 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice | 🚧 |
 | 4 | Answers from documents, with their sources | 📋 |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
 
-✅ done · 📋 planned
+✅ done · 🚧 in progress · 📋 planned
 
 ## Architecture
 
-Planned: the web pages, the queue in Redis, and vector search with pgvector.
+Planned: the web pages, and vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ flowchart LR
     A -->|tool calls| L[Model API]
     A -->|"HTTP: internal token<br/>+ acting user"| I["ITSM service<br/>(mock IT system)"]
     A --> ADB[("PostgreSQL agent_db<br/>pgvector")]
-    A --> R[("Redis<br/>token versions,<br/>rate limits, queue")]
+    A --> R[("Redis<br/>token versions,<br/>rate limits")]
     I --> IDB[("PostgreSQL itsm_db")]
 ```
 
@@ -45,7 +45,7 @@ Each service has its own database and account. The agent reaches IT data only th
 
 How each service works, with flow charts (in Traditional Chinese):
 
-- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, tables, limits
+- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 
 ## AI
@@ -63,8 +63,8 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 | Rule | How |
 |---|---|
 | The backend checks permissions, never the model | The user comes from the sign-in, not from the model's tool arguments, and ITSM filters by that user again. Tests let a scripted model do what an attacker wants, and check that no other user's data comes back |
-| High-risk actions wait for a person | The risk level is stored in the database. ITSM refuses a high-risk request without the approval of the requester's manager |
-| No action runs twice | Every write carries an `Idempotency-Key`: the same request again returns the first result, and a different request with the same key is refused (409) |
+| High-risk actions wait for a person | The risk level comes from ITSM, never from the model, and there is no tool that approves. A high-risk request is stored as pending and does not reach ITSM. ITSM refuses a high-risk request without the approval of the requester's manager |
+| No action runs twice | Every write carries an `Idempotency-Key`: the same request again returns the first result, and a different request with the same key is refused (409). An approved request keeps its key while it is tried again, also after a crash. Unique constraints allow one open request per person and item, and give an item once |
 | Answers name their sources | When the documents do not hold the answer, the agent says it does not know |
 
 ## Prerequisites
@@ -85,7 +85,7 @@ curl localhost:8091/readyz    # itsm
 curl localhost:8092/readyz    # agent
 ```
 
-Without an API key, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」 and ticket numbers, and does whatever it is told, so it also shows the permission checks at work.
+Without an API key, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
 
 A database volume from before the agent service lacks its database: run `task docker:infra docker:postgres:init` once first.
 
@@ -133,6 +133,7 @@ Every call but the sign-in carries the `access_token` as `Authorization: Bearer 
 | POST | `/conversations` | Start one: `{"title"}` and an `Idempotency-Key`; 201 when created now, 200 for a repeated request |
 | GET | `/conversations/:id/messages` | The messages with their answers, the newest first, by page |
 | POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
+| GET | `/requests` | The account's own requests for access with their status, the newest first, by page |
 
 ## ITSM API
 
@@ -149,7 +150,7 @@ curl localhost:8091/api/itsm/v1/tickets -H "X-Internal-Token: $(cat .secrets/int
 | GET | `/tickets/:no` | One ticket; another user's ticket answers 404 |
 | GET | `/access-items` | What access can be requested, with its risk level |
 | GET | `/access-requests` | The user's own requests |
-| POST | `/access-requests` | Request access: `{"item_code", "reason", "approved_by"}` and an `Idempotency-Key`; 201 when given now, 200 for a repeated request |
+| POST | `/access-requests` | Request access: `{"item_code", "reason", "approved_by"}` and an `Idempotency-Key`; 201 when given now, 200 for a repeated request; 409 when the user has the access already |
 
 ## CI and code review
 
@@ -173,7 +174,7 @@ app/
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them
-docs/                         how each service works, code review guidelines
+docs/                         detailed documentation
 resources/taskfiles/          Task includes (backend, service, docker)
 taskfile.yaml                 entry point: task --list
 .secrets/                     development secrets (task keys:generate, not committed)

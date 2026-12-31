@@ -19,8 +19,8 @@ type AccessDao interface {
 	FindByKey(db *gorm.DB, userID uint64, key string) (*entity.AccessRequest, error)
 	List(db *gorm.DB, userID uint64, offset, limit int) ([]*entity.AccessRequest, int64, error)
 	// Insert adds the request unless the user has one with its idempotency
-	// key, and says whether it did. A concurrent insert of the same key is
-	// waited for.
+	// key or has the item already, and says whether it did. A concurrent
+	// insert of the same is waited for.
 	Insert(db *gorm.DB, r *entity.AccessRequest) (bool, error)
 }
 
@@ -70,9 +70,6 @@ func (*accessDao) List(db *gorm.DB, userID uint64, offset, limit int) ([]*entity
 }
 
 func (*accessDao) Insert(db *gorm.DB, r *entity.AccessRequest) (bool, error) {
-	res := db.Omit("Item").Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}, {Name: "idempotency_key"}},
-		DoNothing: true,
-	}).Create(r)
+	res := db.Omit("Item").Clauses(clause.OnConflict{DoNothing: true}).Create(r)
 	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }
