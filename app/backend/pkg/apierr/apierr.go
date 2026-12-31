@@ -17,6 +17,8 @@ const (
 	CodeApprovalRequired errorx.ErrorCode = "ApprovalRequired"
 	// CodeInvalidApprover: the approver is not the requester's manager.
 	CodeInvalidApprover errorx.ErrorCode = "InvalidApprover"
+	// CodeAlreadyGranted: the user has the access they request.
+	CodeAlreadyGranted errorx.ErrorCode = "AlreadyGranted"
 	// CodeIdempotencyKeyReused: the key belongs to a different request.
 	CodeIdempotencyKeyReused errorx.ErrorCode = "IdempotencyKeyReused"
 	// CodeRunInProgress: the conversation's last message is still being answered.
@@ -29,6 +31,7 @@ var (
 	InvalidCredentialsError   = errorx.NewCodeError(CodeInvalidCredentials, "wrong email or password")
 	ApprovalRequiredError     = errorx.NewCodeError(CodeApprovalRequired, "this access needs the approval of the requester's manager")
 	InvalidApproverError      = errorx.NewCodeError(CodeInvalidApprover, "the approver is not the requester's manager")
+	AlreadyGrantedError       = errorx.NewCodeError(CodeAlreadyGranted, "the user has this access already")
 	IdempotencyKeyReusedError = errorx.NewCodeError(CodeIdempotencyKeyReused, "the idempotency key was used for a different request")
 	RunInProgressError        = errorx.NewCodeError(CodeRunInProgress, "the last message is still being answered")
 	ConversationFullError     = errorx.NewCodeError(CodeConversationFull, "the conversation is full; start a new one")
@@ -39,6 +42,7 @@ func init() {
 		CodeInvalidCredentials:   http.StatusUnauthorized,
 		CodeApprovalRequired:     http.StatusForbidden,
 		CodeInvalidApprover:      http.StatusForbidden,
+		CodeAlreadyGranted:       http.StatusConflict,
 		CodeIdempotencyKeyReused: http.StatusConflict,
 		CodeRunInProgress:        http.StatusConflict,
 		CodeConversationFull:     http.StatusConflict,

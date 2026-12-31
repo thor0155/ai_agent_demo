@@ -38,3 +38,28 @@ type Message struct {
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// AccessRequest is a request for access as its requester sees it. Approver is
+// the email of who decides; a low-risk request has none.
+type AccessRequest struct {
+	ID         uint64     `json:"id"`
+	ItemCode   string     `json:"item_code"`
+	ItemName   string     `json:"item_name"`
+	RiskLevel  string     `json:"risk_level"`
+	Reason     string     `json:"reason"`
+	Status     string     `json:"status"`
+	ErrorCode  string     `json:"error_code,omitempty"`
+	Approver   string     `json:"approver,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// NewAccessRequest needs a's Approver loaded.
+func NewAccessRequest(a *entity.Approval) AccessRequest {
+	v := AccessRequest{ID: a.ID, ItemCode: a.ItemCode, ItemName: a.ItemName, RiskLevel: a.RiskLevel, Reason: a.Reason,
+		Status: a.Status, ErrorCode: a.ErrorCode, CreatedAt: a.CreatedAt, FinishedAt: a.FinishedAt}
+	if a.Approver != nil {
+		v.Approver = a.Approver.Email
+	}
+	return v
+}

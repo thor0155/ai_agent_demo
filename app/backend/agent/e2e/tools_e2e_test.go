@@ -47,7 +47,7 @@ func TestToolsOnItsm(t *testing.T) {
 		fake.Call("2", "list_my_tickets", `{"status":"closed"}`),
 		fake.Call("3", "get_ticket", number(mine[0].TicketNo)),
 		fake.Call("4", "list_access_items", `{}`),
-		fake.Call("5", "list_my_access_requests", `{}`),
+		fake.Call("5", "list_my_access", `{}`),
 		fake.Call("6", "get_ticket", number(theirs[0].TicketNo)),
 	), fake.Say("done"))
 	user, err := llm.UserText("hi")

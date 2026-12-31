@@ -2,6 +2,7 @@ package migration
 
 import (
 	v202701010000 "aiagentdemo/agent/cmd/migrate/migration/v202701010000"
+	v202701020000 "aiagentdemo/agent/cmd/migrate/migration/v202701020000"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 )
@@ -9,5 +10,6 @@ import (
 func GetGormMigrations() []*gormigrate.Migration {
 	return []*gormigrate.Migration{
 		v202701010000.GormMigration,
+		v202701020000.GormMigration,
 	}
 }

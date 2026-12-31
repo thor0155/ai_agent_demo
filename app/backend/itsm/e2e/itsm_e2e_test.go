@@ -8,7 +8,6 @@ package e2e
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -57,10 +56,11 @@ func TestUsersSeeTheirOwnTickets(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, refused.Status)
 }
 
+// The key stays the same from run to run: the access can be given only once.
 func TestAccessRequestRunsOnce(t *testing.T) {
 	ctx := context.Background()
-	c := client(t, irene, httpx.WithHeader(itsmapi.HeaderIdempotencyKey, fmt.Sprintf("e2e-%d", time.Now().UnixNano())))
-	body := map[string]any{"item_code": "figma-view", "reason": "e2e"}
+	c := client(t, irene, httpx.WithHeader(itsmapi.HeaderIdempotencyKey, "e2e-bi"))
+	body := map[string]any{"item_code": "bi-dashboard", "reason": "e2e"}
 	var first, again struct{ ID uint64 }
 	require.NoError(t, c.Do(ctx, http.MethodPost, "/access-requests", body, &first))
 	require.NoError(t, c.Do(ctx, http.MethodPost, "/access-requests", body, &again))

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"aiagentdemo/agent/internal/service/access"
 	"aiagentdemo/agent/internal/service/auth"
 	"aiagentdemo/agent/internal/service/chat"
 	"aiagentdemo/agent/internal/service/conversations"
@@ -11,6 +12,7 @@ import (
 
 var ProvideSet = wire.NewSet(
 	infra.ProvideSet,
+	access.ProvideSet,
 	auth.ProvideSet,
 	conversations.ProvideSet,
 	chat.ProvideSet,

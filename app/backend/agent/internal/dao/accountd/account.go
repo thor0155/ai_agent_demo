@@ -15,6 +15,9 @@ type AccountDao interface {
 	FindByEmail(db *gorm.DB, email string) (*entity.Account, error)
 	// FindByID returns the account, or nil when there is none.
 	FindByID(db *gorm.DB, id uint64) (*entity.Account, error)
+	// FindByItsmUserID returns the account of the ITSM user, or nil when there
+	// is none.
+	FindByItsmUserID(db *gorm.DB, userID uint64) (*entity.Account, error)
 	// BumpTokenVersion raises the account's token version and returns the new
 	// one.
 	BumpTokenVersion(db *gorm.DB, id uint64) (uint32, error)
@@ -30,6 +33,10 @@ func (*accountDao) FindByEmail(db *gorm.DB, email string) (*entity.Account, erro
 
 func (*accountDao) FindByID(db *gorm.DB, id uint64) (*entity.Account, error) {
 	return find(db.Where("id = ?", id))
+}
+
+func (*accountDao) FindByItsmUserID(db *gorm.DB, userID uint64) (*entity.Account, error) {
+	return find(db.Where("itsm_user_id = ?", userID))
 }
 
 func find(db *gorm.DB) (*entity.Account, error) {

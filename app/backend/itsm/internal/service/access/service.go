@@ -62,8 +62,9 @@ func (r Request) hash() ([]byte, error) {
 }
 
 // Create gives the user the access and reports true; the same request with
-// the same key again returns the first result and false. The key's unique
-// constraint is what keeps two requests at once from both being stored.
+// the same key again returns the first result and false. Unique constraints
+// keep two requests at once from both being stored: on the key, and on the
+// item, which a user holds once.
 func (s *Service) Create(ctx context.Context, user *entity.User, key string, req Request) (model.AccessRequest, bool, error) {
 	var none model.AccessRequest
 	db := s.db.Session().WithContext(ctx)
@@ -101,13 +102,14 @@ func (s *Service) Create(ctx context.Context, user *entity.User, key string, req
 	if inserted {
 		return model.NewAccessRequest(r), true, nil
 	}
-	// another request with the key was stored since the check above
+	// either another request with the key was stored since the check above, or
+	// the user has the item
 	first, err := s.access.FindByKey(db, user.ID, key)
 	if err != nil {
 		return none, false, err
 	}
 	if first == nil {
-		return none, false, errors.New("the request with the idempotency key is gone")
+		return none, false, apierr.AlreadyGrantedError
 	}
 	return replay(first, hash)
 }

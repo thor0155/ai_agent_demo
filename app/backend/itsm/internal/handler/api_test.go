@@ -3,6 +3,7 @@ package handler_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -280,6 +281,32 @@ func TestConcurrentRequestsWithOneKeyRunOnce(t *testing.T) {
 	}
 	assert.Equal(t, 1, created)
 	assert.EqualValues(t, 1, a.stored(u, "race-1"))
+}
+
+// The key keeps one request from running twice; the item keeps two requests
+// from giving the same access twice.
+func TestAccessIsGivenOnce(t *testing.T) {
+	a := newAPI(t)
+	u := a.user("cindy.lai@example.com")
+	const n = 10
+	got := make([]resp, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { got[i] = a.request(u, fmt.Sprintf("once-%d", i), `{"item_code":"bi-dashboard","reason":"x"}`) })
+	}
+	wg.Wait()
+	created := 0
+	for _, r := range got {
+		if r.Status == http.StatusCreated {
+			created++
+			continue
+		}
+		assert.Equal(t, http.StatusConflict, r.Status)
+		assert.Equal(t, "AlreadyGranted", r.Error.Code)
+	}
+	assert.Equal(t, 1, created)
+	assert.EqualValues(t, 1, a.get(u, "/access-requests").Page.Total)
+	assert.Equal(t, http.StatusCreated, a.request(u, "once-other", `{"item_code":"vpn","reason":"x"}`).Status)
 }
 
 func TestHighRiskAccessNeedsTheManager(t *testing.T) {

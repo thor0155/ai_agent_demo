@@ -101,7 +101,9 @@ func TestOneRunAtATime(t *testing.T) {
 func TestMigrationRollsBack(t *testing.T) {
 	db := env.DB(t)
 	m := migrator(db)
-	require.NoError(t, m.RollbackLast())
+	for range migration.GetGormMigrations() {
+		require.NoError(t, m.RollbackLast())
+	}
 	assert.False(t, db.Migrator().HasTable("accounts"))
 	require.NoError(t, m.Migrate())
 	assert.True(t, db.Migrator().HasTable("accounts"))

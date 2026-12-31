@@ -18,6 +18,7 @@ import (
 type Caller struct {
 	AccountID  uint64
 	ItsmUserID uint64
+	RunID      uint64 // the run the call belongs to
 }
 
 type Tool interface {

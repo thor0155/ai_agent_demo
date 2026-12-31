@@ -14,11 +14,13 @@ import (
 
 	"aiagentdemo/agent/internal/agent"
 	"aiagentdemo/agent/internal/dao/accountd"
+	"aiagentdemo/agent/internal/dao/approvald"
 	"aiagentdemo/agent/internal/dao/conversationd"
 	"aiagentdemo/agent/internal/dao/rund"
 	"aiagentdemo/agent/internal/handler"
 	"aiagentdemo/agent/internal/llm/fake"
 	"aiagentdemo/agent/internal/model"
+	"aiagentdemo/agent/internal/service/access"
 	"aiagentdemo/agent/internal/service/auth"
 	"aiagentdemo/agent/internal/service/chat"
 	"aiagentdemo/agent/internal/service/conversations"
@@ -81,7 +83,8 @@ func newAPI(t *testing.T, rateScale int64, model ...fake.Step) *api {
 	m := chat.NewService(db, accountd.NewAccountDao(), conversationd.NewConversationDao(), rund.NewRunDao(), loop, time.Minute, zap.NewNop())
 	h := httpserver.NewGinRouter(zap.NewNop(), &httpserver.HttpServerConfig{}, handler.ProvideHttpRouters(
 		handler.NewAuthController(a, verifier, limiter), handler.NewConversationController(c, verifier),
-		handler.NewMessageController(m, verifier, limiter)), nil, nil)
+		handler.NewMessageController(m, verifier, limiter),
+		handler.NewRequestController(access.NewService(db, accountd.NewAccountDao(), approvald.NewApprovalDao(), nil, zap.NewNop()), verifier)), nil, nil)
 	return &api{t: t, h: h, rdb: rdb}
 }
 
@@ -250,6 +253,23 @@ func TestConversationIsCreatedOnce(t *testing.T) {
 	for _, key := range []string{"", strings.Repeat("k", idempotency.MaxKey+1)} {
 		assert.Equal(t, http.StatusBadRequest, a.start(gary, key, "x").Status)
 	}
+}
+
+func TestRequestsAreTheAccountsOwn(t *testing.T) {
+	a := newAPI(t, 1)
+	brian, elsa := a.token("brian.tseng@example.com"), a.token("elsa.chiu@example.com")
+	id := into[model.Conversation](t, a.start(brian, "requests-1", "x")).ID
+	require.NoError(t, env.DB(t).Exec(`WITH r AS (INSERT INTO runs (conversation_id, status, model, idempotency_key, request_hash, started_at, deadline_at, finished_at)
+			VALUES (?, 'completed', 'fake', 'x', '', now(), now(), now()) RETURNING id)
+		INSERT INTO approvals (run_id, account_id, approver_id, item_code, item_name, risk_level, reason, status, idempotency_key, next_attempt_at, created_at)
+			SELECT id, 16, 4, 'payroll', '薪資系統', 'high', 'month end', 'pending', 'x', now(), now() FROM r`, id).Error)
+
+	r := a.send("GET", "/requests", brian, "")
+	assert.EqualValues(t, 1, r.Page.Total)
+	got := into[[]model.AccessRequest](t, r)[0]
+	assert.Equal(t, []string{"payroll", "pending", "susan.chang@example.com"}, []string{got.ItemCode, got.Status, got.Approver})
+	assert.JSONEq(t, "[]", string(a.send("GET", "/requests", elsa, "").Data), "empty, not null")
+	assert.Equal(t, http.StatusUnauthorized, a.send("GET", "/requests", "", "").Status)
 }
 
 func TestBadInputIsRefused(t *testing.T) {

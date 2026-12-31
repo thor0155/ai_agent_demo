@@ -37,6 +37,9 @@ func New(c *itsm.Client) []tool.Tool {
 		tool.New(spec("get_my_profile", "取得目前登入者的姓名、email、部門、角色與直屬主管。", noInput),
 			func(ctx context.Context, caller tool.Caller, _ none) (any, error) {
 				me, err := c.For(caller.ItsmUserID).Me(ctx)
+				if me.Manager != nil {
+					me.Manager.ID = 0 // the model has no use for user IDs
+				}
 				return me, refusal(err)
 			}),
 		tool.New(spec("list_my_tickets", "列出目前登入者自己的工單摘要，由新到舊，不含內文。truncated 為 true 時表示可能還有更舊的工單沒有列出。",
@@ -68,7 +71,7 @@ func New(c *itsm.Client) []tool.Tool {
 				items, err := c.For(caller.ItsmUserID).AccessItems(ctx)
 				return newList(items, math.MaxInt, err) // all of them
 			}),
-		tool.New(spec("list_my_access_requests", "列出目前登入者自己的權限申請紀錄，由新到舊。truncated 為 true 時表示可能還有更舊的紀錄沒有列出。", noInput),
+		tool.New(spec("list_my_access", "列出目前登入者在 IT 系統裡的權限，由新到舊。status 是 granted 表示擁有，revoked 表示已撤銷。truncated 為 true 時表示可能還有更舊的紀錄沒有列出。", noInput),
 			func(ctx context.Context, caller tool.Caller, _ none) (any, error) {
 				requests, err := c.For(caller.ItsmUserID).AccessRequests(ctx)
 				return newList(requests, itsm.MaxAccessRequests, err)

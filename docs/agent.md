@@ -4,12 +4,13 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，�
 
 最重要的設計是：**模型只能提出要求，能不能做由後端決定**。模型被話術騙倒時，仍然拿不到其他員工的資料。
 
-目前只能查詢。申請權限與主管審核是第 3 步，文件問答是第 4 步，兩者都還沒做。
+目前可以查詢資料與申請權限。高風險的申請會停在等待審核，主管核准的操作與網頁還沒做；文件問答是第 4 步。
 
 - [系統組成](#系統組成)
 - [登入](#登入)
 - [送出一則訊息](#送出一則訊息)
 - [工具呼叫迴圈](#工具呼叫迴圈)
+- [申請權限](#申請權限)
 - [權限如何把關](#權限如何把關)
 - [SSE 事件](#sse-事件)
 - [一次回答的狀態](#一次回答的狀態)
@@ -28,11 +29,15 @@ flowchart TB
         C --> L["internal/agent<br/>工具呼叫迴圈"]
         L --> M["internal/llm/claude<br/>模型"]
         L --> T["internal/tool/itsmtool<br/>5 個查詢工具"]
+        L --> AT["internal/tool/accesstool<br/>申請、查進度"]
+        AT --> AS["service/access<br/>風險、審核人、執行與重試"]
         T --> IC["internal/client/itsm"]
+        AS --> IC
     end
     M -->|"Messages API（串流）"| CL["Claude"]
     IC -->|"內部 token + 員工 ID"| I["ITSM 服務"]
     C --> DB[("PostgreSQL agent_db")]
+    AS --> DB
     H --> R[("Redis<br/>token 版本、限流")]
 ```
 
@@ -40,9 +45,10 @@ flowchart TB
 |---|---|---|
 | `internal/handler` | HTTP、登入驗證、限流、SSE 格式 | 商業規則 |
 | `internal/service/chat` | 對話屬於誰、同一則訊息只回答一次、保存訊息與稽核紀錄 | 模型與工具的細節 |
+| `internal/service/access` | 申請的狀態、向 ITSM 查風險與主管、開通與重試 | 判斷模型說的話 |
 | `internal/agent` | 問模型、執行工具、再問模型，直到有答案或到達上限 | 用哪個模型、工具做什麼 |
 | `internal/llm` | 模型的介面；`claude` 是正式實作，`fake` 照腳本回答，用於測試 | |
-| `internal/tool` | 工具的介面與輸入檢查；`itsmtool` 是 ITSM 的查詢工具 | 判斷員工是誰 |
+| `internal/tool` | 工具的介面與輸入檢查；`itsmtool` 是 ITSM 的查詢工具，`accesstool` 是申請權限的工具 | 判斷員工是誰 |
 
 迴圈是自己寫的，沒有使用 agent 框架，所以每一步都能加上檢查、上限與紀錄。
 
@@ -136,9 +142,50 @@ flowchart TD
 | `list_my_tickets` | 自己的工單 | `status` |
 | `get_ticket` | 一張工單的內容 | `ticket_no` |
 | `list_access_items` | 可以申請的權限與風險等級 | 無 |
-| `list_my_access_requests` | 自己的權限申請紀錄 | 無 |
+| `list_my_access` | 自己在 ITSM 裡的權限 | 無 |
+| `request_access` | 申請一項權限 | `item_code`、`reason` |
+| `list_my_access_requests` | 自己的申請與進度 | 無 |
 
 工具的結果分三種：`ok`；`refused`，也就是要求本身有問題，會告訴模型原因；`error`，也就是系統出錯，模型只知道失敗，細節留在 log。
+
+## 申請權限
+
+模型只能提出申請。風險等級與主管都向 ITSM 查詢，工具沒有這些參數，也沒有任何核准的工具。
+
+```mermaid
+flowchart TD
+    S(["request_access(項目、理由)"]) --> I{"ITSM 有這個項目，<br/>而且員工還沒有？"}
+    I -->|否| E1(["拒絕：UnknownItem 或 AlreadyGranted"])
+    I -->|是| O{"已有未完成的申請？"}
+    O -->|有| R(["回傳那一筆"])
+    O -->|沒有| K{"ITSM 說是低風險？"}
+    K -->|是| A["存成 approved"]
+    K -->|否| M{"有主管？"}
+    M -->|沒有| E2(["拒絕：NoApprover"])
+    M -->|有| P["存成 pending<br/>等主管審核"]
+    A --> X["用這筆申請固定的 key<br/>呼叫 ITSM"]
+    X -->|開通| D(["executed"])
+    X -->|明確拒絕| F(["failed"])
+    X -->|"逾時、5xx、當機"| W["停在 approved<br/>稍後用同一個 key 重試"]
+    W --> X
+```
+
+- **暫停的是動作，不是對話**：高風險的申請存成 `pending` 後，這次回答就結束，不會占用連線。在主管核准之前，ITSM 收不到任何請求。
+- **先寫入，再執行**：申請先存進資料庫才呼叫 ITSM，所以當機後仍找得到。背景程式每 10 秒找出到期的申請重試，間隔從 30 秒起每次加倍，最長約 32 分鐘。
+- **不會開通兩次**：逾時的時候無法知道 ITSM 是否已經開通，所以重試一定用同一個 key，ITSM 會回傳第一次的結果。
+- **多個 agent 同時運作也安全**：`FOR UPDATE SKIP LOCKED` 讓一筆到期的申請只被一個程序取走。
+- **待執行的工作放在 PostgreSQL，不用 Redis 佇列**：「已核准」與「待執行」是同一筆資料，不會有核准了但工作遺失的情況。
+
+| `status` | 意思 |
+|---|---|
+| `pending` | 等待主管審核 |
+| `approved` | 已核准，正在開通 |
+| `executed` | ITSM 已開通 |
+| `failed` | ITSM 拒絕，原因在 `error_code`，例如 `InvalidApprover`（主管已換人） |
+
+員工用 `GET /requests` 查看自己的申請。
+
+模型仍可能被工單裡的文字說服，替員工提出沒要求的申請。這時高風險的申請要通過主管，低風險的只會開通給員工本人，兩者都有稽核紀錄。
 
 ## 權限如何把關
 
@@ -218,6 +265,9 @@ erDiagram
     conversations ||--o{ runs : "每則訊息一個"
     runs ||--o{ messages : "送給模型的內容"
     runs ||--o{ tool_calls : "稽核紀錄"
+    runs ||--o{ approvals : "提出的申請"
+    accounts ||--o{ approvals : "申請"
+    accounts |o--o{ approvals : "審核"
     accounts {
         bigint id PK
         varchar email UK
@@ -257,6 +307,20 @@ erDiagram
         varchar outcome
         bigint duration_ms
     }
+    approvals {
+        bigint id PK
+        bigint run_id FK
+        bigint account_id FK
+        bigint approver_id FK "低風險沒有"
+        varchar item_code
+        varchar risk_level "low, high"
+        varchar reason
+        varchar status "pending, approved, executed, failed"
+        varchar error_code
+        varchar idempotency_key UK
+        int attempts
+        timestamptz next_attempt_at
+    }
 ```
 
 ## 各項上限
@@ -282,4 +346,4 @@ erDiagram
 | `RUN_TIMEOUT` | `2m` | 一次回答的時限 |
 | `ITSM_URL` | `http://itsm:8080` | ITSM 服務的位置 |
 
-`task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。它只認得「工單」與工單編號，而且會照做任何要求，剛好用來驗證權限檢查。
+`task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。它只認得「工單」、工單編號與「申請 vpn」這樣的權限代碼，而且會照做任何要求，剛好用來驗證權限檢查。

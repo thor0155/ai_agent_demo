@@ -93,8 +93,31 @@ func TestResetIsRefusedInProduction(t *testing.T) {
 func TestMigrationRollsBack(t *testing.T) {
 	db := env.DB(t)
 	m := migrator(db)
-	require.NoError(t, m.RollbackLast())
+	for range migration.GetGormMigrations() {
+		require.NoError(t, m.RollbackLast())
+	}
 	assert.False(t, db.Migrator().HasTable("users"))
 	require.NoError(t, m.Migrate())
 	assert.True(t, db.Migrator().HasTable("users"))
+}
+
+// Access given twice before there was a rule against it: the first stays.
+func TestMigrationRevokesDoubleAccess(t *testing.T) {
+	db := env.DB(t)
+	_, err := Load(db, true)
+	require.NoError(t, err)
+	m := migrator(db)
+	require.NoError(t, m.RollbackLast())
+	for _, key := range []string{"twice", "three times"} {
+		require.NoError(t, db.Exec(`INSERT INTO access_requests (user_id, item_id, reason, status, approved_by, idempotency_key, request_hash, created_at)
+			SELECT user_id, item_id, reason, status, approved_by, ?, '', now() FROM access_requests WHERE id = 1`, key).Error)
+	}
+	require.NoError(t, m.Migrate())
+	var granted []uint64
+	require.NoError(t, db.Raw(`SELECT r.id FROM access_requests r JOIN access_requests first USING (user_id, item_id)
+		WHERE first.id = 1 AND r.status = 'granted'`).Scan(&granted).Error)
+	assert.Equal(t, []uint64{1}, granted)
+	var n int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM access_requests WHERE status = 'granted'").Scan(&n).Error)
+	assert.EqualValues(t, 8, n, "nobody else lost anything")
 }

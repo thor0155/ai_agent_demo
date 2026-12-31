@@ -70,7 +70,7 @@ func TestCallsAreMadeForTheCaller(t *testing.T) {
 		{"list_my_tickets", `{"status":"open"}`, `{"data":[{"ticket_no":"IT-1001"}]}`, "/tickets?size=50&status=open", "IT-1001"},
 		{"get_ticket", `{"ticket_no":"IT-1001"}`, `{"data":{"ticket_no":"IT-1001","description":"壞了"}}`, "/tickets/IT-1001", "壞了"},
 		{"list_access_items", `{}`, `{"data":[{"code":"vpn"}]}`, "/access-items", "vpn"},
-		{"list_my_access_requests", `{}`, `{"data":[]}`, "/access-requests?size=30", `{"items":[],"truncated":false}`},
+		{"list_my_access", `{}`, `{"data":[]}`, "/access-requests?size=30", `{"items":[],"truncated":false}`},
 	} {
 		set, got := server(t, 200, tc.body)
 		out, err := run(t, set, tc.tool, tc.input)
@@ -139,7 +139,7 @@ func TestLongLists(t *testing.T) {
 
 	entry = `{"reason":"` + strings.Repeat("字", 500) + `"},`
 	set, _ = server(t, 200, `{"data":[`+strings.TrimSuffix(strings.Repeat(entry, itsm.MaxAccessRequests), ",")+`]}`)
-	out, err = run(t, set, "list_my_access_requests", `{}`)
+	out, err = run(t, set, "list_my_access", `{}`)
 	require.NoError(t, err)
 	assert.Contains(t, out, `"truncated":true`)
 	assert.Less(t, len(out), agent.DefaultLimits.ToolResult)
