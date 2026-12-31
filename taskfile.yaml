@@ -1,0 +1,39 @@
+version: "3"
+
+dotenv:
+  - .env
+
+vars:
+  APP_DIR: app
+  BACKEND_DIR: "{{.APP_DIR}}/backend"
+  DOCKER_COMPOSE_DIR: "{{.APP_DIR}}"
+  BUILD_VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "v0.0.0"
+  # Task's own clock, not the date command, which Windows lacks outside Git Bash
+  BUILD_DATE: '{{now | date "200601021504"}}'
+  BUILD_COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo "unknown"
+  BUILD_BRANCH:
+    sh: git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown"
+
+includes:
+  backend:
+    taskfile: ./resources/taskfiles/backend.yaml
+  itsm:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: itsm }
+  docker:
+    taskfile: ./resources/taskfiles/docker.yaml
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  keys:generate:
+    desc: Create development secrets in .secrets/ (the internal token); keeps existing files
+    dir: "{{.BACKEND_DIR}}/pkg"
+    status:
+      - test -f ../../../.secrets/internal.token
+    cmds:
+      - go run ./cmd/keygen -dir ../../../.secrets

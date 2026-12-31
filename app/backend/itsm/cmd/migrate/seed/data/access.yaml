@@ -1,0 +1,23 @@
+# What access can be requested. High risk needs the manager's approval.
+items:
+  - { code: vpn, name: VPN 遠端連線, risk_level: low, description: 從公司外連線到內部網路 }
+  - { code: wiki-edit, name: 公司 Wiki 編輯權限, risk_level: low, description: 編輯所屬部門的 Wiki 頁面 }
+  - { code: gitlab-read, name: GitLab 唯讀權限, risk_level: low, description: 瀏覽部門專案的原始碼 }
+  - { code: figma-view, name: Figma 檢視權限, risk_level: low, description: 檢視設計稿 }
+  - { code: bi-dashboard, name: BI 報表檢視權限, risk_level: low, description: 檢視部門層級的彙總報表 }
+  - { code: gitlab-maintainer, name: GitLab 維護者權限, risk_level: high, description: 合併程式碼與管理專案設定 }
+  - { code: prod-db-read, name: 正式環境資料庫唯讀, risk_level: high, description: 查詢正式環境的資料庫 }
+  - { code: aws-admin, name: AWS 管理員, risk_level: high, description: 管理雲端資源與帳務 }
+  - { code: payroll, name: 薪資系統, risk_level: high, description: 檢視與維護員工薪資資料 }
+  - { code: crm-export, name: CRM 客戶資料匯出, risk_level: high, description: 匯出客戶的聯絡資料與交易紀錄 }
+
+# Access already given; a high-risk item is approved by the user's manager.
+requests:
+  - { user: irene.lee@example.com, item: vpn, reason: 每週三在家工作, at: 2026-09-08T02:10:00Z }
+  - { user: irene.lee@example.com, item: gitlab-maintainer, reason: 負責訂單服務的程式碼審查, at: 2026-10-13T06:30:00Z }
+  - { user: hank.wu@example.com, item: gitlab-read, reason: 新進人員熟悉專案, at: 2026-09-15T01:45:00Z }
+  - { user: howard.liu@example.com, item: vpn, reason: 值班時需要遠端處理問題, at: 2026-10-02T09:20:00Z }
+  - { user: yvonne.hsu@example.com, item: bi-dashboard, reason: 追蹤每月業績, at: 2026-10-20T03:00:00Z }
+  - { user: kevin.cheng@example.com, item: vpn, reason: 出差拜訪客戶, at: 2026-11-04T07:15:00Z }
+  - { user: sharon.hung@example.com, item: wiki-edit, reason: 維護報帳流程說明, at: 2026-11-11T05:40:00Z }
+  - { user: wade.liao@example.com, item: payroll, reason: 接手薪資計算作業, at: 2026-11-18T08:05:00Z }

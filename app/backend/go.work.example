@@ -1,0 +1,17 @@
+// Local Go workspace (go.work is not committed): `task backend:work` creates
+// it, or copy this file to go.work. It joins the modules for gopls, and the
+// replace lets changes to a go-framework checkout next to this repository
+// take effect without a release. `task backend:work` drops the replace when
+// there is no checkout.
+go 1.27.5
+
+use (
+	./itsm
+	./pkg
+)
+
+replace github.com/thor0155/go-framework => ../../../go-framework
+
+// Older dependencies in the workspace still ask for the genproto from before
+// it was split into modules, whose packages would be found twice.
+replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20261214173527-5f09e1c32006
