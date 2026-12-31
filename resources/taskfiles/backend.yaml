@@ -1,0 +1,83 @@
+version: "3"
+
+vars:
+  # Go modules of this repository (go-framework is an external dependency)
+  MODULES: pkg itsm
+  # the versions .github/workflows/ci.yml runs
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+
+tasks:
+  build:
+    desc: Build the backend images (services and migrations)
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    env:
+      BUILD_VERSION: "{{.BUILD_VERSION}}"
+      BUILD_DATE: "{{.BUILD_DATE}}"
+      BUILD_COMMIT: "{{.BUILD_COMMIT}}"
+      BUILD_BRANCH: "{{.BUILD_BRANCH}}"
+    cmds:
+      - docker compose --profile backend build
+
+  up:
+    desc: "Start the backend: database, migrations, sample data and every service (compose profile backend)"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    deps: [":keys:generate"]
+    cmds:
+      - docker compose --profile backend up -d
+
+  wire:
+    desc: Generate wire code for every service
+    cmds:
+      - task: :itsm:wire
+
+  work:
+    desc: Create the local go.work (from go.work.example) unless it exists
+    dir: "{{.BACKEND_DIR}}"
+    status:
+      - test -f go.work
+    cmds:
+      - cp go.work.example go.work
+      # Without a go-framework checkout next to this repository the replace
+      # would point at a missing directory: drop it and use the released version.
+      - cmd: test -d ../../../go-framework || (go work edit -dropreplace=github.com/thor0155/go-framework && echo "no ../go-framework checkout next to this repository; using the released go-framework")
+        silent: true
+
+  test:
+    desc: Run the tests of pkg and every service
+    deps: [wire]
+    dir: "{{.BACKEND_DIR}}"
+    cmds:
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go test ./... {{.CLI_ARGS}}
+
+  vet:
+    desc: go vet pkg and every service
+    deps: [wire]
+    dir: "{{.BACKEND_DIR}}"
+    cmds:
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go vet ./...
+
+  lint:
+    desc: golangci-lint pkg and every service (app/backend/.golangci.yml; the version CI runs)
+    deps: [wire]
+    dir: "{{.BACKEND_DIR}}"
+    cmds:
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}} run ./... {{.CLI_ARGS}}
+
+  vuln:
+    desc: govulncheck pkg and every service
+    dir: "{{.BACKEND_DIR}}"
+    cmds:
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go run golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}} ./...
+
+  tidy:
+    desc: go mod tidy for pkg and every service (against the released go-framework)
+    dir: "{{.BACKEND_DIR}}"
+    env: { GOWORK: "off" }
+    cmds:
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go mod tidy

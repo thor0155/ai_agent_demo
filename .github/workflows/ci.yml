@@ -1,0 +1,214 @@
+# Checks the pull requests and pushes to main that change the application's
+# code (app/, docker compose included) or what CI runs it with (the task
+# files, this workflow); a change to docs alone runs nothing.
+#
+# Each job runs only for the code that changed (the changes job decides). A
+# change to this workflow runs everything. Every day a scheduled run checks
+# every Go module on main: govulncheck's database changes even when the code
+# does not.
+#
+# - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
+#   the unit tests with -race. The tests start PostgreSQL with testcontainers
+#   (go-framework testenv); the runner's Docker serves it. testenv skips when
+#   Docker is missing, so a skipped test fails the job: in CI they must run.
+#   Only the modules that changed; a change to pkg or to the shared
+#   .golangci.yml runs every module.
+# - e2e: the compose stack, built from this commit, and every service's
+#   end-to-end suite, when the backend, its infra, compose or a task file
+#   changed.
+name: CI
+
+on:
+  pull_request:
+    paths: # keep in step with push
+      - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
+  schedule:
+    - cron: "0 3 * * *" # daily, 03:00 UTC: every Go module, see changes
+
+permissions:
+  contents: read
+
+# A pull request shares one group, so a new push cancels the run for its old
+# commit. Every other run gets a group of its own: a push on main, compared
+# only with the commit before it, must not be dropped, or that commit's
+# changes would never be checked.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.27.x" # the latest patch, at least go.mod's 1.27.5
+  # keep in step with resources/taskfiles
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+  WIRE_VERSION: v0.7.0
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.pick.outputs.go }}
+      e2e: ${{ steps.pick.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v7
+      # A pull request is compared with its base, a push to main with the
+      # commit before it.
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name != 'schedule'
+        with:
+          filters: |
+            all: # the checks themselves
+              - ".github/workflows/ci.yml"
+            go-pkg: # what every module uses: all of them run
+              - "app/backend/pkg/**"
+              - "app/backend/.golangci.yml"
+            go-itsm:
+              - "app/backend/itsm/**"
+            e2e:
+              - "app/backend/**"
+              - "app/infra/**"
+              - "app/docker-compose.yaml"
+              - "app/compose/**"
+              - "resources/taskfiles/**" # e2e runs through task
+              - "taskfile.yaml"
+      - name: Pick the jobs
+        id: pick
+        env:
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+        run: |
+          go_all='["pkg","itsm"]'
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            go=$go_all e2e=false # new advisories, unchanged code
+          elif jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
+            go=$go_all e2e=true
+          else
+            if jq -e 'index("go-pkg")' <<< "$CHANGES" > /dev/null; then
+              go=$go_all
+            else
+              go=$(jq -c '[.[] | select(startswith("go-")) | ltrimstr("go-")]' <<< "$CHANGES")
+            fi
+            e2e=$(jq 'index("e2e") != null' <<< "$CHANGES")
+          fi
+          { echo "go=$go"; echo "e2e=$e2e"; } >> "$GITHUB_OUTPUT"
+          echo "go: $go, e2e: $e2e"
+
+  go:
+    name: go (${{ matrix.module }})
+    needs: changes
+    if: needs.changes.outputs.go != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.changes.outputs.go) }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/backend/${{ matrix.module }}
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true # the runner caches an older patch
+          cache-dependency-path: app/backend/${{ matrix.module }}/go.sum
+
+      - name: go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+      - name: Generate wire code
+        if: hashFiles(format('app/backend/{0}/cmd/*/wire.go', matrix.module)) != ''
+        run: go run github.com/google/wire/cmd/wire@${WIRE_VERSION} ./cmd/...
+
+      - name: Build
+        run: go build ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: app/backend/${{ matrix.module }}
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
+
+      - name: Docker is there for testcontainers
+        run: docker version
+
+      - name: Unit tests
+        run: |
+          go test -race -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+          if grep -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+            echo "::error::tests were skipped; testcontainers needs Docker in CI"
+            exit 1
+          fi
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true # the runner caches an older patch
+          cache-dependency-path: app/backend/*/go.sum
+      - uses: go-task/setup-task@v2
+        with:
+          version: 3.x
+
+      - name: Build the images
+        run: task backend:build
+
+      - name: Start the stack
+        id: stack
+        run: |
+          task backend:up
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8091/readyz > /dev/null
+
+      # Each suite runs even when an earlier one failed, so one run shows
+      # every failure.
+      - name: itsm
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task itsm:e2e
+
+      - name: Collect the services' logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          cd app
+          docker compose --profile backend ps -a > "$RUNNER_TEMP/logs/ps.txt"
+          for s in $(docker compose --profile backend config --services); do
+            docker compose --profile backend logs --no-color "$s" > "$RUNNER_TEMP/logs/$s.log" 2>&1
+          done
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-compose-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 7

@@ -1,0 +1,9 @@
+components:
+  db:
+    postgres:
+      host: ${DB_POSTGRES_HOST:127.0.0.1}
+      port: ${DB_POSTGRES_PORT:15432}
+      password: ${DB_POSTGRES_PASSWORD:itsm_dev_pw}
+
+log:
+  level: debug

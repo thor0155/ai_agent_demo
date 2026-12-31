@@ -1,0 +1,23 @@
+# 20 users. A manager comes before the people they manage.
+- { name: 陳建宏, email: jason.chen@example.com, department: 資訊部, role: it_admin }
+
+- { name: 林雅婷, email: tina.lin@example.com, department: 研發部, role: manager, manager: jason.chen@example.com }
+- { name: 王志明, email: ming.wang@example.com, department: 業務部, role: manager, manager: jason.chen@example.com }
+- { name: 張淑芬, email: susan.chang@example.com, department: 財務部, role: manager, manager: jason.chen@example.com }
+- { name: 黃俊傑, email: jay.huang@example.com, department: 人資部, role: manager, manager: jason.chen@example.com }
+
+- { name: 李怡君, email: irene.lee@example.com, department: 研發部, role: employee, manager: tina.lin@example.com }
+- { name: 吳承翰, email: hank.wu@example.com, department: 研發部, role: employee, manager: tina.lin@example.com }
+- { name: 劉家豪, email: howard.liu@example.com, department: 研發部, role: employee, manager: tina.lin@example.com }
+- { name: 蔡宗翰, email: leo.tsai@example.com, department: 研發部, role: employee, manager: tina.lin@example.com }
+- { name: 楊佩珊, email: peggy.yang@example.com, department: 研發部, role: employee, manager: tina.lin@example.com }
+- { name: 許雅雯, email: yvonne.hsu@example.com, department: 業務部, role: employee, manager: ming.wang@example.com }
+- { name: 鄭凱文, email: kevin.cheng@example.com, department: 業務部, role: employee, manager: ming.wang@example.com }
+- { name: 謝佳蓉, email: carol.hsieh@example.com, department: 業務部, role: employee, manager: ming.wang@example.com }
+- { name: 郭冠宇, email: gary.kuo@example.com, department: 業務部, role: employee, manager: ming.wang@example.com }
+- { name: 洪詩涵, email: sharon.hung@example.com, department: 財務部, role: employee, manager: susan.chang@example.com }
+- { name: 曾柏翰, email: brian.tseng@example.com, department: 財務部, role: employee, manager: susan.chang@example.com }
+- { name: 邱怡萱, email: elsa.chiu@example.com, department: 財務部, role: employee, manager: susan.chang@example.com }
+- { name: 廖家瑋, email: wade.liao@example.com, department: 人資部, role: employee, manager: jay.huang@example.com }
+- { name: 賴欣怡, email: cindy.lai@example.com, department: 人資部, role: employee, manager: jay.huang@example.com }
+- { name: 周子軒, email: sean.chou@example.com, department: 人資部, role: employee, manager: jay.huang@example.com }

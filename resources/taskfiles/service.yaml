@@ -1,0 +1,73 @@
+# Tasks for one backend service; included once per service with vars.SERVICE.
+#   task itsm:run   task itsm:migrate   task itsm:test
+version: "3"
+
+vars:
+  SERVICE_DIR: "{{.BACKEND_DIR}}/{{.SERVICE}}"
+  # the version .github/workflows/ci.yml runs; go run builds it with the
+  # current Go, so a Go upgrade never leaves an outdated wire binary behind
+  WIRE_VERSION: v0.7.0
+
+tasks:
+  wire:
+    desc: Generate wire code for the service
+    dir: "{{.SERVICE_DIR}}"
+    sources: ["cmd/**/wire.go", "internal/**/*.go", "../pkg/**/*.go"]
+    cmds:
+      - go run github.com/google/wire/cmd/wire@{{.WIRE_VERSION}} ./cmd/...
+
+  run:
+    desc: Run the service server locally (configs/server.local.yaml)
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire, ":keys:generate"]
+    cmds:
+      - go run ./cmd/server
+
+  migrate:
+    desc: Run all migrations of the service locally (up)
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go run ./cmd/migrate migrate
+
+  migrate:gorm:
+    desc: "Run gorm migration, e.g. task itsm:migrate:gorm -- --rollback"
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go run ./cmd/migrate migrate gorm {{.CLI_ARGS}}
+
+  seed:
+    desc: "Load the sample data into an empty database, e.g. task itsm:seed -- --reset to replace what is there"
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go run ./cmd/migrate seed {{.CLI_ARGS}}
+
+  build:
+    desc: Build the service binaries into bin/
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go build -o bin/server ./cmd/server
+      - go build -o bin/migrate ./cmd/migrate
+
+  test:
+    desc: Run the service tests
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go test ./... {{.CLI_ARGS}}
+
+  e2e:
+    desc: "End-to-end tests against the running stack (task backend:up or docker:up first)"
+    dir: "{{.SERVICE_DIR}}"
+    cmds:
+      - go test -tags e2e -count=1 ./e2e/... {{.CLI_ARGS}}
+
+  tidy:
+    desc: go mod tidy for the service
+    dir: "{{.SERVICE_DIR}}"
+    env: { GOWORK: "off" }
+    cmds:
+      - go mod tidy

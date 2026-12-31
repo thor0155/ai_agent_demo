@@ -1,0 +1,56 @@
+# The backend (profile backend): every service, after its migration and
+# sample data. The database is in infra.yaml.
+# Included by ../docker-compose.yaml, with app/ as the project directory:
+# relative paths start there.
+
+x-backend-build: &backend-build
+  context: ./backend
+  dockerfile: Dockerfile
+  args: &backend-build-args
+    ENV_NAME: ${APP_ENV_NAME:-production}
+    BUILD_VERSION: ${BUILD_VERSION:-v0.0.0}
+    BUILD_DATE: ${BUILD_DATE:-unknown}
+    BUILD_COMMIT: ${BUILD_COMMIT:-unknown}
+    BUILD_BRANCH: ${BUILD_BRANCH:-unknown}
+
+services:
+  itsm-migrate:
+    image: agent-demo-itsm-migrate:${TAG:-latest}
+    profiles: [backend]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: itsm, CMD: migrate }
+    command: ["migrate"]
+    environment: &itsm-migrate-env
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_POSTGRES_PASSWORD: ${ITSM_DB_PASSWORD:-itsm_dev_pw}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # loads the sample data into an empty database, and does nothing otherwise
+  itsm-seed:
+    image: agent-demo-itsm-migrate:${TAG:-latest}
+    pull_policy: never # itsm-migrate builds it
+    profiles: [backend]
+    command: ["seed"]
+    environment: *itsm-migrate-env
+    depends_on:
+      itsm-migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  itsm:
+    image: agent-demo-itsm-server:${TAG:-latest}
+    profiles: [backend]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: itsm, CMD: server }
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_POSTGRES_PASSWORD: ${ITSM_DB_PASSWORD:-itsm_dev_pw}
+    # Development secrets from `task keys:generate` (<repo>/.secrets)
+    volumes: ["../.secrets:/secrets:ro"]
+    # 127.0.0.1 only: an internal API, published for the e2e suite
+    ports: ["127.0.0.1:8091:8080"]
+    depends_on:
+      itsm-seed: { condition: service_completed_successfully }

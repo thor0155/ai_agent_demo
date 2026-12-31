@@ -1,0 +1,84 @@
+version: "3"
+
+vars:
+  # every profile: down, ps and logs reach whatever was started
+  COMPOSE: docker compose --profile "*"
+  # compose project "ai-agent-demo" -> default network name
+  NETWORK: ai-agent-demo_default
+  SOCAT_IMAGE: alpine/socat:latest
+
+tasks:
+  infra:
+    desc: Start the database only (PostgreSQL); no ports are published
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose --profile infra up -d --wait
+
+  # Like `kubectl port-forward`: a throwaway socat container on the compose
+  # network, bound to 127.0.0.1 only.
+  forward:
+    desc: Port-forward the database to 127.0.0.1 (for `go run`); stop with docker:forward:stop
+    status:
+      - docker ps --filter "name=^agent-fwd-postgres$" --format x | grep -q x
+    cmds:
+      - >-
+        docker run -d --rm --name agent-fwd-postgres --network {{.NETWORK}}
+        -p 127.0.0.1:${POSTGRES_HOST_PORT:-15432}:9000 {{.SOCAT_IMAGE}}
+        TCP-LISTEN:9000,fork,reuseaddr TCP:postgres:5432 >/dev/null
+
+  forward:stop:
+    desc: Stop the port-forward
+    cmds:
+      - docker rm -f agent-fwd-postgres >/dev/null 2>&1 || true
+
+  postgres:
+    desc: "psql as the superuser, e.g. task docker:postgres -- itsm_db"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    interactive: true
+    cmds:
+      - docker compose exec postgres psql -U postgres {{.CLI_ARGS}}
+
+  postgres:init:
+    desc: "Re-run the PostgreSQL init script (idempotent): creates databases and users added since the volume was created"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-databases.sh
+
+  build:
+    desc: Build every image
+    cmds:
+      - task: :backend:build
+
+  # Builds first, so a container never runs an image older than the code.
+  up:
+    desc: Build every image, then start everything
+    cmds:
+      - task: :backend:build
+      - task: :backend:up
+
+  down:
+    desc: Stop every container of the stack (keeps volumes)
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - task: forward:stop # it holds the network
+      - "{{.COMPOSE}} down"
+
+  reset:
+    desc: Stop the stack and DELETE all data volumes
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    prompt: This deletes all local PostgreSQL data. Continue?
+    cmds:
+      - task: forward:stop
+      - "{{.COMPOSE}} down -v"
+
+  ps:
+    desc: Show running containers
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} ps"
+
+  logs:
+    desc: "Follow logs, e.g. task docker:logs -- itsm"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} logs -f {{.CLI_ARGS}}"
