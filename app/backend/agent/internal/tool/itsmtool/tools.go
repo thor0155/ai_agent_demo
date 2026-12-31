@@ -81,10 +81,11 @@ func spec(name, description, schema string) llm.ToolSpec {
 }
 
 // refusal passes on what ITSM refused because of the request. A 401 or 403 on
-// a read is our own fault (token, user ID), so it stays an error.
+// a read is our own fault (token, user ID), and an answer without an error code
+// is not from ITSM (wrong URL, a proxy), so these stay errors.
 func refusal(err error) error {
 	r, ok := httpx.AsRefused(err)
-	if !ok || (r.Status != 400 && r.Status != 404) {
+	if !ok || r.Code == "" || (r.Status != 400 && r.Status != 404) {
 		return err
 	}
 	return &tool.Refusal{Code: r.Code, Message: r.Message}

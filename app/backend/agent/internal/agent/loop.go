@@ -114,7 +114,7 @@ func (l *Loop) Model() string { return l.model.Name() }
 func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 	var res Result
 	toolCalls := 0
-	for res.ModelCalls < l.limits.ModelCalls {
+	for {
 		if err := ctx.Err(); err != nil {
 			return res, errors.WithStack(err)
 		}
@@ -154,6 +154,11 @@ func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 		if len(resp.ToolCalls) == 0 {
 			return res, errors.Mark(errors.New("the model asked for tools and named none"), ErrModel)
 		}
+		// Without another model call nobody would read the results, so the
+		// tools do not run.
+		if res.ModelCalls >= l.limits.ModelCalls {
+			return res, errors.WithStack(ErrModelCalls)
+		}
 		allowed := min(max(l.limits.ToolCalls-toolCalls, 0), len(resp.ToolCalls))
 		toolCalls += allowed
 		results, err := l.runTools(ctx, in, resp.ToolCalls, allowed)
@@ -166,7 +171,6 @@ func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 		}
 		res.Messages = append(res.Messages, m)
 	}
-	return res, errors.WithStack(ErrModelCalls)
 }
 
 type done struct {

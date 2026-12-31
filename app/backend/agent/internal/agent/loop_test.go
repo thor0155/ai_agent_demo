@@ -139,6 +139,17 @@ func TestLimits(t *testing.T) {
 	assert.True(t, results(t, res.Messages[3])[3].IsError, "the sixth is refused")
 }
 
+// Nobody would read the results of tools that the last model call asks for.
+func TestTheLastModelCallRunsNoTools(t *testing.T) {
+	var ran atomic.Int32
+	count := simple("count", func(context.Context) (any, error) { return ran.Add(1), nil })
+	one := fake.Use(fake.Call("1", "count", `{}`))
+	res, err := run(t, context.Background(), fake.New(one, one, one, one), &trace{}, count)
+	assert.ErrorIs(t, err, ErrModelCalls)
+	assert.Equal(t, limits.ModelCalls, res.ModelCalls)
+	assert.EqualValues(t, limits.ModelCalls-1, ran.Load())
+}
+
 // Tool calls of a cut-off or declined message must not run.
 func TestOnlyACompleteRequestRunsTools(t *testing.T) {
 	never := simple("never", func(context.Context) (any, error) { t.Error("ran"); return nil, nil })

@@ -118,6 +118,11 @@ func TestItsmErrors(t *testing.T) {
 		require.Error(t, err)
 		assert.False(t, isRefusal(err), "%d", status)
 	}
+
+	set, _ = server(t, 404, "404 page not found") // not from ITSM: a wrong URL
+	_, err = run(t, set, "list_my_tickets", `{}`)
+	require.Error(t, err)
+	assert.False(t, isRefusal(err))
 }
 
 func isRefusal(err error) bool { _, ok := err.(*tool.Refusal); return ok }
