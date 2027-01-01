@@ -14,13 +14,13 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them through the API. The web pages come next. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come answers from documents. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
-| 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice | 🚧 |
+| 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice; chat page and approval page | ✅ |
 | 4 | Answers from documents, with their sources | 📋 |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
 
@@ -28,7 +28,7 @@ In development: employees can sign in, ask about their own tickets, access and p
 
 ## Architecture
 
-Planned: the web pages, and vector search with pgvector.
+Planned: vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ Each service has its own database and account. The agent reaches IT data only th
 
 How each service works, with flow charts (in Traditional Chinese):
 
-- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, tables, limits
+- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the web pages, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 - [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
 
@@ -85,6 +85,8 @@ task docker:up                # builds the images, then starts the database, mig
 curl localhost:8091/readyz    # itsm
 curl localhost:8092/readyz    # agent
 ```
+
+Then open http://localhost:8092 and sign in as `brian.tseng@example.com` with the password `demo-password-1`. To approve the requests, open http://localhost:8092/approvals in another tab as the manager, `susan.chang@example.com`: each tab has its own sign-in.
 
 Without an API key, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
 
@@ -173,7 +175,7 @@ app/
 │   ├── go.work.example       local workspace template: task backend:work
 │   ├── pkg/                  project conventions: API error codes, idempotency keys, ITSM headers, keygen
 │   ├── itsm/                 mock IT system: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
-│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm; cmd/fakemodel
+│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm, internal/web (the pages); cmd/fakemodel
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them

@@ -63,3 +63,19 @@ func TestSignInAndConversations(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, http.StatusUnauthorized, refused.Status)
 }
+
+// The pages are in the image, with the scripts they load.
+func TestPages(t *testing.T) {
+	for path, contentType := range map[string]string{
+		"/": "text/html; charset=utf-8", "/approvals": "text/html; charset=utf-8", "/assets/chat.js": "text/javascript; charset=utf-8",
+	} {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, cmp.Or(os.Getenv("AGENT_URL"), "http://localhost:8092")+path, nil)
+		require.NoError(t, err)
+		res, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		assert.Equal(t, http.StatusOK, res.StatusCode, path)
+		assert.Equal(t, contentType, res.Header.Get("Content-Type"), path)
+		assert.Contains(t, res.Header.Get("Content-Security-Policy"), "script-src 'self'", path)
+	}
+}

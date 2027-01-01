@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>對話｜IT 服務代理</title>
+  <link rel="icon" href="/assets/icon.svg">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/chat.js"></script>
+</head>
+<body>
+  <header>
+    <strong>IT 服務代理</strong>
+    <nav id="nav" hidden>
+      <a href="/" aria-current="page">對話</a>
+      <a href="/approvals">審核</a>
+    </nav>
+    <div id="user" class="user" hidden>
+      <span id="user-email"></span>
+      <button id="logout" type="button">登出</button>
+    </div>
+  </header>
+  <noscript>這個頁面需要 JavaScript。</noscript>
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="card">
+      <h1>登入</h1>
+      <label for="email">電子郵件</label>
+      <input id="email" type="email" autocomplete="username" required maxlength="254">
+      <label for="password">密碼</label>
+      <input id="password" type="password" autocomplete="current-password" required maxlength="128">
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit" class="primary">登入</button>
+      <div class="demo">
+        <p>示範帳號（密碼請看專案的 README）：</p>
+        <button type="button" data-email="brian.tseng@example.com">曾柏翰，財務部員工</button>
+        <button type="button" data-email="susan.chang@example.com">張淑芬，曾柏翰的主管</button>
+      </div>
+    </form>
+  </main>
+  <div id="app" class="chat" hidden>
+    <main>
+      <div id="log" class="log">
+        <button id="earlier" type="button" hidden>載入更早的訊息</button>
+        <div id="welcome" class="welcome">
+          <h1>需要什麼協助？</h1>
+          <p>可以查詢你的工單與權限，或申請新的系統權限。</p>
+          <div class="examples">
+            <button type="button">列出我的工單</button>
+            <button type="button">申請 vpn 權限，在家工作要連回公司</button>
+            <button type="button">申請 payroll 權限，月底要核對薪資</button>
+          </div>
+        </div>
+        <div id="turns"></div>
+      </div>
+      <form id="composer">
+        <p id="chat-error" class="error" role="alert"></p>
+        <label for="text" class="sr-only">訊息</label>
+        <textarea id="text" rows="2" maxlength="4000" placeholder="輸入訊息，Enter 送出，Shift + Enter 換行"></textarea>
+        <div class="bar">
+          <p class="notice">申請高風險權限時，你的主管會看到你在這個對話中寫的訊息。</p>
+          <button id="stop" type="button" hidden>停止</button>
+          <button id="send" type="submit" class="primary">送出</button>
+        </div>
+      </form>
+    </main>
+    <aside>
+      <section>
+        <div class="bar"><h2>我的申請</h2><button id="refresh" type="button">重新整理</button></div>
+        <ul id="requests" class="requests"></ul>
+        <button id="more-requests" type="button" hidden>更多</button>
+      </section>
+      <section>
+        <div class="bar"><h2>對話紀錄</h2><button id="new" type="button">新對話</button></div>
+        <ul id="conversations" class="conversations"></ul>
+        <button id="more-conversations" type="button" hidden>更多</button>
+      </section>
+    </aside>
+  </div>
+  <p id="live" class="sr-only" role="status"></p>
+</body>
+</html>
