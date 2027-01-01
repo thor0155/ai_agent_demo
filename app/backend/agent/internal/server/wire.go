@@ -18,6 +18,6 @@ var ProvideSet = wire.NewSet(
 
 type Objects obj.Objects
 
-func ProvideServerObjects(s *httpserver.HttpServer, r access.Retrier) Objects {
-	return Objects{s, r}
+func ProvideServerObjects(s *httpserver.HttpServer, w access.Worker) Objects {
+	return Objects{s, w}
 }

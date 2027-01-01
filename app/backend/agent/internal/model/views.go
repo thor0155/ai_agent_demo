@@ -50,16 +50,35 @@ type AccessRequest struct {
 	Status     string     `json:"status"`
 	ErrorCode  string     `json:"error_code,omitempty"`
 	Approver   string     `json:"approver,omitempty"`
+	Comment    string     `json:"comment,omitempty"` // the approver's
 	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	DecidedAt  *time.Time `json:"decided_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 // NewAccessRequest needs a's Approver loaded.
 func NewAccessRequest(a *entity.Approval) AccessRequest {
 	v := AccessRequest{ID: a.ID, ItemCode: a.ItemCode, ItemName: a.ItemName, RiskLevel: a.RiskLevel, Reason: a.Reason,
-		Status: a.Status, ErrorCode: a.ErrorCode, CreatedAt: a.CreatedAt, FinishedAt: a.FinishedAt}
+		Status: a.Status, ErrorCode: a.ErrorCode, Comment: a.Comment, CreatedAt: a.CreatedAt, ExpiresAt: a.ExpiresAt, DecidedAt: a.DecidedAt, FinishedAt: a.FinishedAt}
 	if a.Approver != nil {
 		v.Approver = a.Approver.Email
 	}
 	return v
+}
+
+// Approval is a request as its approver sees it. The reason is what the model
+// wrote; Messages are what the employee wrote in the conversation up to the
+// request, the oldest first, so that the approver can compare.
+// EarlierMessages is how many came before those and are not shown.
+type Approval struct {
+	AccessRequest
+	Requester       string          `json:"requester"`
+	Messages        []QuotedMessage `json:"messages"`
+	EarlierMessages int             `json:"earlier_messages"`
+}
+
+type QuotedMessage struct {
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
 }

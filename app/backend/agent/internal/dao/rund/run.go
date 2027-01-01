@@ -41,7 +41,21 @@ type RunDao interface {
 	// question and, for a completed run, the answer.
 	Ends(db *gorm.DB, runIDs []uint64) ([]*entity.Message, error)
 
+	// Questions returns, for each run, what the employee had written in the
+	// conversation when the model answered: the run's own message and those of
+	// the completed runs before it. They are in order, by run, and the newest
+	// limit of each.
+	Questions(db *gorm.DB, runIDs []uint64, limit int) ([]*Question, error)
+
 	CreateToolCall(db *gorm.DB, c *entity.ToolCall) error
+}
+
+type Question struct {
+	ForRun    uint64 // the run asked about
+	Role      string
+	Content   string
+	CreatedAt time.Time
+	Total     int // how many there are for the run, without the limit
 }
 
 type runDao struct{}
@@ -135,6 +149,19 @@ func (*runDao) Ends(db *gorm.DB, runIDs []uint64) ([]*entity.Message, error) {
 	err := db.Where(`(run_id, seq) IN (SELECT run_id, MIN(seq) FROM messages WHERE run_id IN ? GROUP BY run_id
 		UNION SELECT run_id, MAX(seq) FROM messages WHERE run_id IN ? GROUP BY run_id)`, runIDs, runIDs).
 		Order("seq").Find(&list).Error
+	return list, errors.WithStack(err)
+}
+
+func (*runDao) Questions(db *gorm.DB, runIDs []uint64, limit int) ([]*Question, error) {
+	var list []*Question
+	err := db.Raw(`SELECT r.id AS for_run, q.role, q.content, q.created_at, q.total
+		FROM runs r CROSS JOIN LATERAL (
+			SELECT m.seq, m.role, m.content, m.created_at, count(*) OVER () AS total
+			FROM runs e JOIN messages m ON m.run_id = e.id
+			WHERE e.conversation_id = r.conversation_id AND (e.id = r.id OR e.id < r.id AND e.status = ?)
+				AND m.seq = (SELECT min(seq) FROM messages WHERE run_id = e.id)
+			ORDER BY m.seq DESC LIMIT ?) q
+		WHERE r.id IN ? ORDER BY r.id, q.seq`, entity.RunCompleted, limit, runIDs).Scan(&list).Error
 	return list, errors.WithStack(err)
 }
 

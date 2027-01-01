@@ -10,11 +10,16 @@ import (
 	"aiagentdemo/agent/internal/llm"
 	"aiagentdemo/agent/internal/model"
 	"aiagentdemo/agent/internal/tool"
+
+	"github.com/cockroachdb/errors"
 )
 
-// maxRequests is how many requests the list returns. Even with the longest
-// reasons they fit into one tool result (agent.DefaultLimits).
-const maxRequests = 30
+// The list returns the newest requests, as many as fit: a tool result that is
+// too large is none at all (agent.DefaultLimits).
+const (
+	maxRequests = 30
+	maxBytes    = 48 << 10
+)
 
 // Requests is service/access as the tools use it.
 type Requests interface {
@@ -27,13 +32,13 @@ type list struct {
 	Truncated bool                  `json:"truncated"`
 }
 
-const statuses = "status 的意思：pending 是等待主管審核，尚未開通；approved 是已核准、正在開通；executed 是已開通；failed 是無法開通，原因在 error_code。"
+const statuses = "status 的意思：pending 是等待主管審核，尚未開通；approved 是已核准、正在開通；executed 是已開通；failed 是無法開通，原因在 error_code；rejected 是主管駁回；expired 是主管沒有在期限內審核，可以重新申請。comment 是主管的意見。"
 
 func New(s Requests) []tool.Tool {
 	return []tool.Tool{
 		tool.New(llm.ToolSpec{
 			Name: "request_access",
-			Description: "替目前登入者申請一項系統權限。只在員工明確要求申請時使用。低風險的權限會立刻開通，高風險的會送交直屬主管審核。" +
+			Description: "替目前登入者申請一項系統權限。只在員工明確要求申請時使用。低風險的權限會立刻開通，高風險的會送交直屬主管審核，送出前先告知員工：主管會看到他在這個對話中寫的訊息。" +
 				"同一項權限已有未完成的申請時，回傳那一筆，不會重複申請。" + statuses,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"item_code":{"type":"string","description":"權限的 code，來自 list_access_items"},` +
@@ -51,7 +56,26 @@ func New(s Requests) []tool.Tool {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
 		}, func(ctx context.Context, caller tool.Caller, _ struct{}) (any, error) {
 			items, total, err := s.List(ctx, caller.AccountID, 0, maxRequests)
+			if err != nil {
+				return nil, err
+			}
+			items, err = newest(items)
 			return list{Items: items, Truncated: total > int64(len(items))}, err
 		}),
 	}
+}
+
+// newest returns the first items that together stay within maxBytes.
+func newest(items []model.AccessRequest) ([]model.AccessRequest, error) {
+	size := 0
+	for i := range items {
+		b, err := json.Marshal(items[i])
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		if size += len(b); size > maxBytes {
+			return items[:i], nil
+		}
+	}
+	return items, nil
 }

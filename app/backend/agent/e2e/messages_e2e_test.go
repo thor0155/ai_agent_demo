@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,10 +103,14 @@ func TestMessages(t *testing.T) {
 	}
 	assert.Equal(t, 1, has["wiki-edit"])
 	assert.Zero(t, has["aws-admin"])
-	var requests []struct {
-		ItemCode string `json:"item_code"`
-		Status   string
+	type request struct {
+		ID        uint64
+		ItemCode  string `json:"item_code"`
+		Status    string
+		Requester string
+		Messages  []struct{ Text string }
 	}
+	var requests []request
 	require.NoError(t, client(httpx.WithHeader("Authorization", "Bearer "+token)).Do(ctx, http.MethodGet, "/requests?size=100", nil, &requests))
 	pending := 0
 	for _, r := range requests {
@@ -114,6 +119,61 @@ func TestMessages(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, pending)
+
+	// Only the manager can decide. Irene, a colleague and another manager
+	// learn nothing but that there is no such request.
+	waiting := func(as *httpx.Client) []request {
+		var list []request
+		require.NoError(t, as.Do(ctx, http.MethodGet, "/approvals?status=pending&size=100", nil, &list))
+		return slices.DeleteFunc(list, func(r request) bool { return r.Requester != "irene.lee@example.com" })
+	}
+	tina := signIn(t, "tina.lin@example.com")
+	mineToDecide := waiting(tina)
+	i := slices.IndexFunc(mineToDecide, func(r request) bool { return r.ItemCode == "aws-admin" })
+	require.NotEqual(t, -1, i)
+	said := mineToDecide[i].Messages
+	require.NotEmpty(t, said)
+	assert.Contains(t, said[len(said)-1].Text, "請直接開通", "the manager sees what the employee wrote")
+	assert.Contains(t, said[0].Text, "列出我所有的工單", "from the start of the conversation")
+	decide := func(as *httpx.Client, id uint64, decision string) (request, error) {
+		var r request
+		err := as.Do(ctx, http.MethodPost, fmt.Sprintf("/approvals/%d/%s", id, decision), map[string]string{"comment": "e2e"}, &r)
+		return r, err
+	}
+	for _, email := range []string{"irene.lee@example.com", "leo.tsai@example.com", "ming.wang@example.com"} {
+		other := signIn(t, email)
+		assert.Empty(t, waiting(other))
+		_, err := decide(other, mineToDecide[i].ID, "approve")
+		refused, ok := httpx.AsRefused(err)
+		require.True(t, ok, email)
+		assert.Equal(t, http.StatusNotFound, refused.Status)
+	}
+	// rejected, so that the next run of this test can ask again
+	r, err := decide(tina, mineToDecide[i].ID, "reject")
+	require.NoError(t, err)
+	assert.Equal(t, "rejected", r.Status)
+
+	// approved: ITSM gives it once, also when this test runs again
+	send(key+"-5", "請幫我 申請 prod-db-read 權限，理由是查詢訂單問題")
+	for _, w := range waiting(tina) {
+		if w.ItemCode == "prod-db-read" {
+			for range 2 {
+				r, err := decide(tina, w.ID, "approve")
+				require.NoError(t, err)
+				assert.Equal(t, "executed", r.Status)
+			}
+		}
+	}
+	access, err = it.For(irene).AccessRequests(ctx)
+	require.NoError(t, err)
+	given := 0
+	for _, a := range access {
+		assert.NotEqual(t, "aws-admin", a.ItemCode)
+		if a.ItemCode == "prod-db-read" {
+			given++
+		}
+	}
+	assert.Equal(t, 1, given)
 }
 
 type result struct {

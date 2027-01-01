@@ -92,10 +92,12 @@ const (
 	ApprovalApproved = "approved" // to be carried out in ITSM
 	ApprovalExecuted = "executed" // ITSM has given the access
 	ApprovalFailed   = "failed"   // ITSM has refused it
+	ApprovalRejected = "rejected" // by the approver
+	ApprovalExpired  = "expired"  // nobody decided in time
 )
 
 // Approval is a request for access and the decision on it. A low-risk one has
-// no approver. IdempotencyKey is sent to ITSM with every attempt, so that the
+// no approver, no decision and no expiry. IdempotencyKey is sent to ITSM with every attempt, so that the
 // access is given once.
 type Approval struct {
 	ID             uint64 `gorm:"primaryKey"`
@@ -110,10 +112,13 @@ type Approval struct {
 	Reason         string
 	Status         string
 	ErrorCode      string
+	Comment        string // the approver's
 	IdempotencyKey string
 	Attempts       int
 	NextAttemptAt  time.Time
 	CreatedAt      time.Time
+	ExpiresAt      *time.Time
+	DecidedAt      *time.Time
 	FinishedAt     *time.Time
 }
 

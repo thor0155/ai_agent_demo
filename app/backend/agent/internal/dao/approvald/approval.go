@@ -22,6 +22,21 @@ type ApprovalDao interface {
 	// List returns a page of the account's requests, the newest first, and how
 	// many there are.
 	List(db *gorm.DB, accountID uint64, offset, limit int) ([]*entity.Approval, int64, error)
+	// ListForApprover returns a page of the requests the account decides on, the
+	// newest first, and how many there are. An empty status is every status.
+	ListForApprover(db *gorm.DB, approverID uint64, status string, offset, limit int) ([]*entity.Approval, int64, error)
+	// FindForApprover returns the request when the account decides on it, or
+	// nil.
+	FindForApprover(db *gorm.DB, approverID, id uint64) (*entity.Approval, error)
+	// Approve makes a pending request approved, with its first attempt taken by
+	// the caller and the next one due at next. It reports false, and changes
+	// nothing, unless the account decides on the request, and it is pending and
+	// has not expired at now.
+	Approve(db *gorm.DB, approverID, id uint64, comment string, now, next time.Time) (bool, error)
+	// Reject is Approve for the other decision.
+	Reject(db *gorm.DB, approverID, id uint64, comment string, now time.Time) (bool, error)
+	// Expire ends the pending requests that have expired at now.
+	Expire(db *gorm.DB, now time.Time) (int64, error)
 	// ClaimDue returns the approved request that has waited longest for its
 	// next attempt, or nil when none is due at now. The attempt after this one
 	// is put off by first, and by twice as long each time, so that no other
@@ -62,7 +77,46 @@ func one(db *gorm.DB) (*entity.Approval, error) {
 }
 
 func (*approvalDao) List(db *gorm.DB, accountID uint64, offset, limit int) ([]*entity.Approval, int64, error) {
-	q := db.Model(&entity.Approval{}).Where("account_id = ?", accountID)
+	return page(db.Model(&entity.Approval{}).Where("account_id = ?", accountID), offset, limit)
+}
+
+func (*approvalDao) ListForApprover(db *gorm.DB, approverID uint64, status string, offset, limit int) ([]*entity.Approval, int64, error) {
+	q := db.Model(&entity.Approval{}).Where("approver_id = ?", approverID)
+	if status != "" {
+		q = q.Where("status = ?", status)
+	}
+	return page(q, offset, limit)
+}
+
+func (*approvalDao) FindForApprover(db *gorm.DB, approverID, id uint64) (*entity.Approval, error) {
+	return one(db.Where("id = ? AND approver_id = ?", id, approverID))
+}
+
+func (*approvalDao) Approve(db *gorm.DB, approverID, id uint64, comment string, now, next time.Time) (bool, error) {
+	return decide(db, approverID, id, now, map[string]any{"status": entity.ApprovalApproved, "comment": comment, "decided_at": now,
+		"attempts": 1, "next_attempt_at": next})
+}
+
+func (*approvalDao) Reject(db *gorm.DB, approverID, id uint64, comment string, now time.Time) (bool, error) {
+	return decide(db, approverID, id, now, map[string]any{"status": entity.ApprovalRejected, "comment": comment, "decided_at": now,
+		"finished_at": now})
+}
+
+// decide checks and writes in one statement: of two decisions at once the
+// second finds the request no longer pending.
+func decide(db *gorm.DB, approverID, id uint64, now time.Time, to map[string]any) (bool, error) {
+	res := db.Model(&entity.Approval{}).
+		Where("id = ? AND approver_id = ? AND status = ? AND expires_at > ?", id, approverID, entity.ApprovalPending, now).Updates(to)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*approvalDao) Expire(db *gorm.DB, now time.Time) (int64, error) {
+	res := db.Model(&entity.Approval{}).Where("status = ? AND expires_at <= ?", entity.ApprovalPending, now).
+		Updates(map[string]any{"status": entity.ApprovalExpired, "finished_at": now})
+	return res.RowsAffected, errors.WithStack(res.Error)
+}
+
+func page(q *gorm.DB, offset, limit int) ([]*entity.Approval, int64, error) {
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, errors.WithStack(err)

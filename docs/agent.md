@@ -4,13 +4,14 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，�
 
 最重要的設計是：**模型只能提出要求，能不能做由後端決定**。模型被話術騙倒時，仍然拿不到其他員工的資料。
 
-目前可以查詢資料與申請權限。高風險的申請會停在等待審核，主管核准的操作與網頁還沒做；文件問答是第 4 步。
+目前可以查詢資料與申請權限。高風險的申請由主管用 API 審核，網頁還沒做；文件問答是第 4 步。
 
 - [系統組成](#系統組成)
 - [登入](#登入)
 - [送出一則訊息](#送出一則訊息)
 - [工具呼叫迴圈](#工具呼叫迴圈)
 - [申請權限](#申請權限)
+- [主管審核](#主管審核)
 - [權限如何把關](#權限如何把關)
 - [SSE 事件](#sse-事件)
 - [一次回答的狀態](#一次回答的狀態)
@@ -45,7 +46,7 @@ flowchart TB
 |---|---|---|
 | `internal/handler` | HTTP、登入驗證、限流、SSE 格式 | 商業規則 |
 | `internal/service/chat` | 對話屬於誰、同一則訊息只回答一次、保存訊息與稽核紀錄 | 模型與工具的細節 |
-| `internal/service/access` | 申請的狀態、向 ITSM 查風險與主管、開通與重試 | 判斷模型說的話 |
+| `internal/service/access` | 申請的狀態、向 ITSM 查風險與主管、主管的決定、開通、重試與到期 | 判斷模型說的話 |
 | `internal/agent` | 問模型、執行工具、再問模型，直到有答案或到達上限 | 用哪個模型、工具做什麼 |
 | `internal/llm` | 模型的介面；`claude` 是正式實作，`fake` 照腳本回答，用於測試 | |
 | `internal/tool` | 工具的介面與輸入檢查；`itsmtool` 是 ITSM 的查詢工具，`accesstool` 是申請權限的工具 | 判斷員工是誰 |
@@ -182,10 +183,42 @@ flowchart TD
 | `approved` | 已核准，正在開通 |
 | `executed` | ITSM 已開通 |
 | `failed` | ITSM 拒絕，原因在 `error_code`，例如 `InvalidApprover`（主管已換人） |
+| `rejected` | 主管駁回，意見在 `comment` |
+| `expired` | 主管 7 天內沒有決定，可以重新申請 |
 
 員工用 `GET /requests` 查看自己的申請。
 
 模型仍可能被工單裡的文字說服，替員工提出沒要求的申請。這時高風險的申請要通過主管，低風險的只會開通給員工本人，兩者都有稽核紀錄。
+
+## 主管審核
+
+主管用 `GET /approvals?status=pending` 看到等自己決定的申請，再用 `POST /approvals/:id/approve` 或 `/reject` 決定。清單會同時列出 AI 寫的理由（`reason`）和員工的原話（`messages`），讓主管能看出兩者是否一致。
+
+`messages` 是員工在同一個對話中、到提出申請為止的最近 10 則訊息，因為申請常分成幾次說完，最後一則可能只是「好，請送出」。更早還有幾則由 `earlier_messages` 標明。內容只包含員工寫的文字，不包含 AI 的回答與工具查到的資料。失敗的回答所對應的訊息沒有送進之後的對話，所以不列出。
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: 高風險
+    [*] --> approved: 低風險
+    pending --> approved: 主管核准
+    pending --> rejected: 主管駁回
+    pending --> expired: 超過 7 天
+    approved --> executed: ITSM 已開通
+    approved --> failed: ITSM 拒絕
+    executed --> [*]
+    failed --> [*]
+    rejected --> [*]
+    expired --> [*]
+```
+
+- **只有申請人的主管能決定**：其他人，包括申請人自己，都得到 404，與不存在的申請無法區分。
+- **只有第一個決定有效**：「是否還在等待、是否到期、是不是他的主管」與寫入是同一個 SQL，所以同時核准與駁回時只有一個成功。重複相同的決定會得到目前的結果，相反的決定得到 409 `AlreadyDecided`。
+- **不需要 `Idempotency-Key`**：一筆申請只能決定一次，申請的 ID 就足以辨認。
+- **核准後立刻開通**：ITSM 沒有回應時，核准已經存好，由背景程式重試。
+- **資料庫也會檢查**：高風險的申請沒有決定時間，就不能離開 `pending`，即使程式有 bug 也一樣。
+- **主管換人時**：申請仍由當時的主管決定，但 ITSM 會以 `InvalidApprover` 拒絕，員工需要重新申請。
+
+[失敗案例](attack-case.md)用一個完整的攻擊說明這些檢查如何擋下越權。
 
 ## 權限如何把關
 
@@ -315,8 +348,11 @@ erDiagram
         varchar item_code
         varchar risk_level "low, high"
         varchar reason
-        varchar status "pending, approved, executed, failed"
+        varchar status "pending, approved, executed, failed, rejected, expired"
         varchar error_code
+        varchar comment "主管的意見"
+        timestamptz expires_at "低風險沒有"
+        timestamptz decided_at
         varchar idempotency_key UK
         int attempts
         timestamptz next_attempt_at
