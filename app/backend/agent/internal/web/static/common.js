@@ -153,7 +153,7 @@ export function start(run) {
       leave();
     } catch (e) {
       // this tab forgets the token, but the server still takes it
-      if (e.status !== 401) leave('已在這個分頁登出，但伺服器沒有回應，原本的登入最長 1 小時後才失效。');
+      if (e.status !== 401) leave(`已在這個分頁登出，但伺服器沒有回應，原本的登入到 ${when(s.expires)} 才失效。`);
     }
   });
   run();
@@ -178,7 +178,7 @@ function showLogin() {
     try {
       const { data } = await call('/auth/login', { method: 'POST', body: { email, password: $('password').value } });
       // kept for this tab only, until it closes
-      sessionStorage.setItem(SESSION, JSON.stringify({ token: data.access_token, email }));
+      sessionStorage.setItem(SESSION, JSON.stringify({ token: data.access_token, expires: data.expires_at, email }));
       location.reload();
     } catch (err) {
       $('login-error').textContent = message(err.code);

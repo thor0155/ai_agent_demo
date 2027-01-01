@@ -158,7 +158,7 @@ async function ask(text, key = newKey()) {
   } catch (e) {
     if (signal.aborted) {
       turn.finish({ status: 'canceled', error_code: 'Canceled' }, retry());
-    } else if (unsettled(e)) {
+    } else if (unsettled(e) || e.code === 'TooManyRequests') { // a limit says nothing about an earlier attempt
       turn.finish({ status: 'failed', error_code: e.code }, retry(key));
     } else { // refused before it began: back to the editor
       turn.node.remove();
