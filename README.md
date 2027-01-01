@@ -54,7 +54,7 @@ How each service works, with flow charts (in Traditional Chinese):
 | Use | Choice | Status |
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
-| The agent's model | Claude Haiku 5.5 through Anthropic's Go SDK (`anthropic-sdk-go/v2`), or a model behind the Chat Completions API (OpenAI, Gemini, Ollama) through OpenAI's (`openai-go/v4`). [Settings](docs/agent.md#設定) choose. The phase 5 evaluation compares models by accuracy, latency and cost | ✅ tested against stand-in APIs; not yet with a real model |
+| The agent's model | Claude Haiku 5.5 through Anthropic's Go SDK (`anthropic-sdk-go/v2`), or a model behind the Chat Completions API (OpenAI, Gemini, Ollama) through OpenAI's (`openai-go/v4`). [Settings](docs/agent.md#設定) choose; OpenAI's newest models have [limits](docs/agent.md#呼叫模型的方式). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ tested against stand-in APIs; not yet with a real model |
 | Embeddings for document search | Not chosen yet; the vectors go into pgvector | 📋 |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.

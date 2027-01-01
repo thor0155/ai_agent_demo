@@ -330,6 +330,11 @@ stateDiagram-v2
 | `claude`（預設） | Messages API，`anthropic-sdk-go` | Claude |
 | `openai` | Chat Completions，`openai-go` | OpenAI，以及提供相同 API 的服務，例如 Gemini 與本機的 Ollama，由 `OPENAI_BASE_URL` 決定 |
 
+OpenAI 自己的新模型在 Chat Completions 上呼叫工具時有限制，而這個 agent 每次都帶著工具（[OpenAI 文件](https://developers.openai.com/api/docs/guides/migrate-to-responses)）：
+
+- GPT-5.4 以後的模型要設定 `MODEL_EFFORT=none`，也就是不思考。用預設的 `medium` 時，每則訊息都會是 `ModelFailed`。
+- 部分 GPT-6 模型（例如 GPT-6 Astra、GPT-6.1 Sol）完全不能在這裡呼叫工具，所以不能用。要支援它們，需要另外寫一個 Responses API 的轉接套件。
+
 目前兩種都只用假的 API 測試過，還沒有用真的模型實測。
 
 - **共用格式**：對話以 `text`、`tool_use`、`tool_result` 三種區塊保存。停止原因、拒絕回答與 token 用量也轉成同一種說法，所以迴圈不需要知道是哪一家。兩個轉接套件都要通過同一組測試。
@@ -433,7 +438,7 @@ erDiagram
 |---|---|---|
 | `MODEL_PROVIDER` | `claude` | 模型的 API：`claude` 或 `openai` |
 | `MODEL_NAME` | `claude-haiku-5-5` | 模型 |
-| `MODEL_EFFORT` | `medium` | 思考的多寡：`low`、`medium`、`high`、`xhigh`、`max`。`openai` 另有 `none`、`minimal`。模型不支援這項設定時用 `default`，也就是不送出 |
+| `MODEL_EFFORT` | `medium` | 思考的多寡：`low`、`medium`、`high`、`xhigh`、`max`。`openai` 另有 `none`、`minimal`。模型不支援這項設定時用 `default`，也就是不送出。OpenAI 的 GPT-5.4 以後要用 `none` |
 | `ANTHROPIC_API_KEY` | 無 | `claude` 的金鑰。直接用 `go run` 執行時，也可以改用 `ant auth login` 登入 |
 | `OPENAI_API_KEY` | 無 | `openai` 的金鑰。Ollama 不需要 |
 | `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/`；容器裡的 agent 連本機的 Ollama 是 `http://host.docker.internal:11434/v1/`，在 Linux 上還要用 `OLLAMA_HOST` 讓 Ollama 接受容器的連線 |

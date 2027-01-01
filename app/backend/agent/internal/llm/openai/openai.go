@@ -176,8 +176,8 @@ func (m *Model) response(text string, calls []*call, stop llm.StopReason, u open
 	}, nil
 }
 
-// goodID is an ID that every provider takes back.
-var goodID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+// goodID is an ID that every provider takes back; OpenAI allows 40 characters.
+var goodID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,40}$`)
 
 // input is a call's arguments as a JSON object. The API does not promise one:
 // anything else is put in a field that no tool has, so the tool refuses the
