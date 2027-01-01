@@ -21,6 +21,10 @@ const (
 	CodeAlreadyGranted errorx.ErrorCode = "AlreadyGranted"
 	// CodeIdempotencyKeyReused: the key belongs to a different request.
 	CodeIdempotencyKeyReused errorx.ErrorCode = "IdempotencyKeyReused"
+	// CodeAlreadyDecided: the request was decided on, and differently.
+	CodeAlreadyDecided errorx.ErrorCode = "AlreadyDecided"
+	// CodeRequestExpired: nobody decided on the request in time.
+	CodeRequestExpired errorx.ErrorCode = "RequestExpired"
 	// CodeRunInProgress: the conversation's last message is still being answered.
 	CodeRunInProgress errorx.ErrorCode = "RunInProgress"
 	// CodeConversationFull: the conversation takes no more messages.
@@ -33,6 +37,8 @@ var (
 	InvalidApproverError      = errorx.NewCodeError(CodeInvalidApprover, "the approver is not the requester's manager")
 	AlreadyGrantedError       = errorx.NewCodeError(CodeAlreadyGranted, "the user has this access already")
 	IdempotencyKeyReusedError = errorx.NewCodeError(CodeIdempotencyKeyReused, "the idempotency key was used for a different request")
+	AlreadyDecidedError       = errorx.NewCodeError(CodeAlreadyDecided, "the request was decided on differently")
+	RequestExpiredError       = errorx.NewCodeError(CodeRequestExpired, "the request has expired")
 	RunInProgressError        = errorx.NewCodeError(CodeRunInProgress, "the last message is still being answered")
 	ConversationFullError     = errorx.NewCodeError(CodeConversationFull, "the conversation is full; start a new one")
 )
@@ -44,6 +50,8 @@ func init() {
 		CodeInvalidApprover:      http.StatusForbidden,
 		CodeAlreadyGranted:       http.StatusConflict,
 		CodeIdempotencyKeyReused: http.StatusConflict,
+		CodeAlreadyDecided:       http.StatusConflict,
+		CodeRequestExpired:       http.StatusConflict,
 		CodeRunInProgress:        http.StatusConflict,
 		CodeConversationFull:     http.StatusConflict,
 	} {

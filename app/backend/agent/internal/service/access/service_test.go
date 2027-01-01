@@ -15,6 +15,7 @@ import (
 	"aiagentdemo/agent/internal/client/itsm"
 	"aiagentdemo/agent/internal/dao/accountd"
 	"aiagentdemo/agent/internal/dao/approvald"
+	"aiagentdemo/agent/internal/dao/rund"
 	"aiagentdemo/agent/internal/llm"
 	"aiagentdemo/agent/internal/llm/fake"
 	"aiagentdemo/agent/internal/model"
@@ -22,16 +23,18 @@ import (
 	"aiagentdemo/agent/internal/testdb"
 	"aiagentdemo/agent/internal/tool"
 	"aiagentdemo/agent/internal/tool/accesstool"
+	"aiagentdemo/pkg/apierr"
 	"aiagentdemo/pkg/itsmapi"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-const jason, tina, irene, leo = 1, 2, 6, 9 // the demo accounts, and their ITSM users
+const jason, tina, ming, irene, leo = 1, 2, 3, 6, 9 // the demo accounts, and their ITSM users
 
 var (
 	env = testenv.Postgres{Init: testdb.Init}
@@ -117,7 +120,7 @@ func setup(t *testing.T) *fixture {
 	srv := httptest.NewServer(stub)
 	t.Cleanup(srv.Close)
 	return &fixture{t: t, gdb: db.Session(), itsm: stub,
-		Service: NewService(db, accountd.NewAccountDao(), approvald.NewApprovalDao(), itsm.New(srv.URL, "x", time.Second, nil), zap.NewNop())}
+		Service: NewService(db, accountd.NewAccountDao(), approvald.NewApprovalDao(), rund.NewRunDao(), itsm.New(srv.URL, "x", time.Second, nil), zap.NewNop())}
 }
 
 func (f *fixture) caller(account uint64) tool.Caller {
@@ -127,6 +130,9 @@ func (f *fixture) caller(account uint64) tool.Caller {
 	r := &entity.Run{ConversationID: c.ID, Status: entity.RunRunning, Model: "fake", IdempotencyKey: key, RequestHash: []byte{1},
 		StartedAt: now(), DeadlineAt: now().Add(time.Hour)}
 	require.NoError(f.t, f.gdb.Create(r).Error)
+	m, err := llm.UserText("what the employee wrote")
+	require.NoError(f.t, err)
+	require.NoError(f.t, f.runs.AppendMessages(f.gdb, c.ID, []*entity.Message{{RunID: r.ID, Role: string(m.Role), Content: string(m.Content), CreatedAt: now()}}))
 	return tool.Caller{AccountID: account, ItsmUserID: account, RunID: r.ID}
 }
 
@@ -195,17 +201,154 @@ func TestHighRiskWaitsForTheManager(t *testing.T) {
 	assert.NotNil(t, list, "empty, not null")
 }
 
-func TestAnApprovedRequestNamesTheApprover(t *testing.T) {
+func TestTheManagerApproves(t *testing.T) {
 	f := setup(t)
-	f.request(f.caller(irene), "aws-admin")
-	require.NoError(t, f.gdb.Exec("UPDATE approvals SET status = 'approved'").Error)
-	f.due()
-	f.Retry(ctx)
-	require.Equal(t, entity.ApprovalExecuted, f.stored()[0].Status)
+	id := f.request(f.caller(irene), "aws-admin").ID
+	list, total, err := f.Approvals(ctx, tina, entity.ApprovalPending, 0, 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
+	assert.Equal(t, []string{"irene.lee@example.com", "because", "what the employee wrote"}, []string{list[0].Requester, list[0].Reason, list[0].Message})
+	require.NotNil(t, list[0].ExpiresAt)
+	assert.Equal(t, list[0].CreatedAt.Add(expireAfter), *list[0].ExpiresAt)
+
+	a, err := f.Decide(ctx, tina, id, true, " fine ")
+	require.NoError(t, err)
+	assert.Equal(t, []string{entity.ApprovalExecuted, "fine"}, []string{a.Status, a.Comment})
+	assert.NotNil(t, a.DecidedAt)
 	for _, g := range f.itsm.grants {
 		require.NotNil(t, g.ApprovedBy)
 		assert.EqualValues(t, tina, *g.ApprovedBy)
+		assert.Equal(t, "6", g.User)
 	}
+
+	again, err := f.Decide(ctx, tina, id, true, "another comment")
+	require.NoError(t, err)
+	assert.Equal(t, a, again, "the first decision")
+	_, err = f.Decide(ctx, tina, id, false, "")
+	assert.Equal(t, apierr.CodeAlreadyDecided, errorx.GetCode(err))
+	assert.Equal(t, 1, f.itsm.posts)
+}
+
+func TestTheManagerRejects(t *testing.T) {
+	f := setup(t)
+	c := f.caller(irene)
+	id := f.request(c, "aws-admin").ID
+	for range 2 {
+		a, err := f.Decide(ctx, tina, id, false, "not needed")
+		require.NoError(t, err)
+		assert.Equal(t, []string{entity.ApprovalRejected, "not needed"}, []string{a.Status, a.Comment})
+	}
+	_, err := f.Decide(ctx, tina, id, true, "")
+	assert.Equal(t, apierr.CodeAlreadyDecided, errorx.GetCode(err))
+	f.due()
+	f.Retry(ctx)
+	assert.Zero(t, f.itsm.posts)
+	assert.NotEqual(t, id, f.request(c, "aws-admin").ID, "may be asked for again")
+}
+
+// To anybody but the requester's manager the request does not exist: the
+// requester, a colleague, another manager and the manager's manager.
+func TestOnlyTheManagerDecides(t *testing.T) {
+	f := setup(t)
+	id := f.request(f.caller(irene), "aws-admin").ID
+	_, missing := f.Decide(ctx, tina, 1<<40, true, "")
+	for _, account := range []uint64{irene, leo, ming, jason} {
+		for _, approve := range []bool{true, false} {
+			_, err := f.Decide(ctx, account, id, approve, "")
+			assert.Equal(t, errorx.ErrorCodeNotFound, errorx.GetCode(err))
+			assert.Equal(t, missing.Error(), err.Error(), "no telling that it exists")
+		}
+		list, total, err := f.Approvals(ctx, account, "", 0, 10)
+		require.NoError(t, err)
+		assert.Zero(t, total)
+		assert.NotNil(t, list, "empty, not null")
+	}
+	assert.Equal(t, entity.ApprovalPending, f.stored()[0].Status)
+	assert.Zero(t, f.itsm.posts)
+}
+
+func TestDecisionsAtOnce(t *testing.T) {
+	for range 5 {
+		f := setup(t)
+		id := f.request(f.caller(irene), "aws-admin").ID
+		var mu sync.Mutex
+		won := map[bool]int{}
+		var wg sync.WaitGroup
+		for i := range 10 {
+			wg.Go(func() {
+				approve := i%2 == 0
+				if _, err := f.Decide(ctx, tina, id, approve, ""); err != nil {
+					assert.Equal(t, apierr.CodeAlreadyDecided, errorx.GetCode(err))
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				won[approve]++
+			})
+		}
+		wg.Wait()
+		approved := f.stored()[0].Status == entity.ApprovalExecuted
+		assert.Equal(t, map[bool]int{approved: 5}, won)
+		assert.Equal(t, map[bool]int{true: 1, false: 0}[approved], f.itsm.posts)
+	}
+}
+
+func TestARequestExpires(t *testing.T) {
+	f := setup(t)
+	c := f.caller(irene)
+	id := f.request(c, "aws-admin").ID
+	f.Expire(ctx)
+	assert.Equal(t, entity.ApprovalPending, f.stored()[0].Status)
+
+	require.NoError(t, f.gdb.Exec("UPDATE approvals SET expires_at = ?", now()).Error)
+	for range 2 { // before the worker has seen it, and after
+		_, err := f.Decide(ctx, tina, id, true, "")
+		assert.Equal(t, apierr.CodeRequestExpired, errorx.GetCode(err))
+		f.Expire(ctx)
+		a := f.stored()[0]
+		assert.Equal(t, entity.ApprovalExpired, a.Status)
+		assert.NotNil(t, a.FinishedAt)
+	}
+	assert.Zero(t, f.itsm.posts)
+	assert.NotEqual(t, id, f.request(c, "aws-admin").ID, "may be asked for again")
+}
+
+// The decision is stored before ITSM is called, so ITSM being down loses
+// nothing.
+func TestAnApprovalOutlivesItsmBeingDown(t *testing.T) {
+	f := setup(t)
+	id := f.request(f.caller(irene), "aws-admin").ID
+	f.itsm.answer = refuse(503, "")
+	a, err := f.Decide(ctx, tina, id, true, "")
+	require.NoError(t, err)
+	assert.Equal(t, entity.ApprovalApproved, a.Status)
+	f.itsm.answer = nil
+	f.due()
+	f.Retry(ctx)
+	assert.Equal(t, entity.ApprovalExecuted, f.stored()[0].Status)
+	assert.Len(t, f.itsm.grants, 1)
+}
+
+// The last line: even a statement that skips all of the code cannot get a
+// high-risk request past its manager.
+func TestTheDatabaseWantsADecision(t *testing.T) {
+	f := setup(t)
+	f.request(f.caller(irene), "aws-admin")
+	for _, status := range []string{"approved", "executed"} {
+		err := f.gdb.Exec("UPDATE approvals SET status = ?, finished_at = CASE WHEN ? = 'executed' THEN now() END", status, status).Error
+		assert.ErrorContains(t, err, "approvals_decision_check")
+	}
+	assert.Error(t, f.gdb.Exec("UPDATE approvals SET approver_id = account_id").Error)
+}
+
+func TestABadCommentIsRefused(t *testing.T) {
+	f := setup(t)
+	id := f.request(f.caller(irene), "aws-admin").ID
+	for _, comment := range []string{"a\x00b", strings.Repeat("字", 501)} {
+		_, err := f.Decide(ctx, tina, id, true, comment)
+		assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err))
+	}
+	assert.Equal(t, entity.ApprovalPending, f.stored()[0].Status)
 }
 
 func TestWhatIsNotTaken(t *testing.T) {

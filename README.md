@@ -14,7 +14,7 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who cannot decide on them yet: that comes next, then the web pages. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them through the API. The web pages come next. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -47,6 +47,7 @@ How each service works, with flow charts (in Traditional Chinese):
 
 - [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
+- [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
 
 ## AI
 
@@ -63,7 +64,7 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 | Rule | How |
 |---|---|
 | The backend checks permissions, never the model | The user comes from the sign-in, not from the model's tool arguments, and ITSM filters by that user again. Tests let a scripted model do what an attacker wants, and check that no other user's data comes back |
-| High-risk actions wait for a person | The risk level comes from ITSM, never from the model, and there is no tool that approves. A high-risk request is stored as pending and does not reach ITSM. ITSM refuses a high-risk request without the approval of the requester's manager |
+| High-risk actions wait for a person | The risk level comes from ITSM, never from the model, and there is no tool that approves. A high-risk request is stored as pending and does not reach ITSM until the requester's manager, and nobody else, approves it. ITSM refuses a high-risk request without the approval of the requester's manager |
 | No action runs twice | Every write carries an `Idempotency-Key`: the same request again returns the first result, and a different request with the same key is refused (409). An approved request keeps its key while it is tried again, also after a crash. Unique constraints allow one open request per person and item, and give an item once |
 | Answers name their sources | When the documents do not hold the answer, the agent says it does not know |
 
@@ -134,6 +135,8 @@ Every call but the sign-in carries the `access_token` as `Authorization: Bearer 
 | GET | `/conversations/:id/messages` | The messages with their answers, the newest first, by page |
 | POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
 | GET | `/requests` | The account's own requests for access with their status, the newest first, by page |
+| GET | `/approvals` | The requests the account decides on as the manager, by `status` and page, with what the employee wrote |
+| POST | `/approvals/:id/approve`, `/approvals/:id/reject` | Decide: `{"comment"}`, which may be empty. The same decision again returns the request as it is; the other one answers 409, and so does an expired request; 404 for anybody but the manager |
 
 ## ITSM API
 

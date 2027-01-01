@@ -1,17 +1,21 @@
 package access
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/ticker"
 )
 
-var ProvideSet = wire.NewSet(NewService, ProvideRetrier)
+var ProvideSet = wire.NewSet(NewService, ProvideWorker)
 
-// Retrier runs Service.Retry as a server of the lifecycle.
-type Retrier struct{ *ticker.Loop }
+// Worker runs Service.Expire and Service.Retry as a server of the lifecycle.
+type Worker struct{ *ticker.Loop }
 
-func ProvideRetrier(s *Service) Retrier {
-	return Retrier{ticker.New("access-retrier", 10*time.Second, s.Retry)}
+func ProvideWorker(s *Service) Worker {
+	return Worker{ticker.New("access-worker", 10*time.Second, func(ctx context.Context) {
+		s.Expire(ctx)
+		s.Retry(ctx)
+	})}
 }

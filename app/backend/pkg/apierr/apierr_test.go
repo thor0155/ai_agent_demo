@@ -22,6 +22,8 @@ func TestStatuses(t *testing.T) {
 		{ApprovalRequiredError, http.StatusForbidden},
 		{InvalidApproverError, http.StatusForbidden},
 		{AlreadyGrantedError, http.StatusConflict},
+		{AlreadyDecidedError, http.StatusConflict},
+		{RequestExpiredError, http.StatusConflict},
 		{IdempotencyKeyReusedError, http.StatusConflict},
 		{RunInProgressError, http.StatusConflict},
 		{ConversationFullError, http.StatusConflict},

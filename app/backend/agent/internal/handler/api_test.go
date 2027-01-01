@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -81,10 +82,11 @@ func newAPI(t *testing.T, rateScale int64, model ...fake.Step) *api {
 	require.NoError(t, err)
 	loop := agent.NewLoop(fake.New(model...), tools, agent.DefaultLimits, zap.NewNop())
 	m := chat.NewService(db, accountd.NewAccountDao(), conversationd.NewConversationDao(), rund.NewRunDao(), loop, time.Minute, zap.NewNop())
+	r := access.NewService(db, accountd.NewAccountDao(), approvald.NewApprovalDao(), rund.NewRunDao(), nil, zap.NewNop())
 	h := httpserver.NewGinRouter(zap.NewNop(), &httpserver.HttpServerConfig{}, handler.ProvideHttpRouters(
 		handler.NewAuthController(a, verifier, limiter), handler.NewConversationController(c, verifier),
 		handler.NewMessageController(m, verifier, limiter),
-		handler.NewRequestController(access.NewService(db, accountd.NewAccountDao(), approvald.NewApprovalDao(), nil, zap.NewNop()), verifier)), nil, nil)
+		handler.NewRequestController(r, verifier), handler.NewApprovalController(r, verifier)), nil, nil)
 	return &api{t: t, h: h, rdb: rdb}
 }
 
@@ -255,14 +257,17 @@ func TestConversationIsCreatedOnce(t *testing.T) {
 	}
 }
 
-func TestRequestsAreTheAccountsOwn(t *testing.T) {
+// The manager is susan (4) of brian (16) and elsa.
+func TestRequestsAndApprovals(t *testing.T) {
 	a := newAPI(t, 1)
-	brian, elsa := a.token("brian.tseng@example.com"), a.token("elsa.chiu@example.com")
+	brian, elsa, susan := a.token("brian.tseng@example.com"), a.token("elsa.chiu@example.com"), a.token("susan.chang@example.com")
 	id := into[model.Conversation](t, a.start(brian, "requests-1", "x")).ID
 	require.NoError(t, env.DB(t).Exec(`WITH r AS (INSERT INTO runs (conversation_id, status, model, idempotency_key, request_hash, started_at, deadline_at, finished_at)
-			VALUES (?, 'completed', 'fake', 'x', '', now(), now(), now()) RETURNING id)
-		INSERT INTO approvals (run_id, account_id, approver_id, item_code, item_name, risk_level, reason, status, idempotency_key, next_attempt_at, created_at)
-			SELECT id, 16, 4, 'payroll', '薪資系統', 'high', 'month end', 'pending', 'x', now(), now() FROM r`, id).Error)
+			VALUES (?, 'completed', 'fake', 'x', '', now(), now(), now()) RETURNING id, conversation_id),
+			m AS (INSERT INTO messages (conversation_id, run_id, seq, role, content, created_at)
+				SELECT conversation_id, id, 1, 'user', '[{"type":"text","text":"give me payroll"}]', now() FROM r)
+		INSERT INTO approvals (run_id, account_id, approver_id, item_code, item_name, risk_level, reason, status, idempotency_key, next_attempt_at, created_at, expires_at)
+			SELECT id, 16, 4, 'payroll', '薪資系統', 'high', 'month end', 'pending', 'x', now(), now(), now() + interval '1 day' FROM r`, id).Error)
 
 	r := a.send("GET", "/requests", brian, "")
 	assert.EqualValues(t, 1, r.Page.Total)
@@ -270,6 +275,30 @@ func TestRequestsAreTheAccountsOwn(t *testing.T) {
 	assert.Equal(t, []string{"payroll", "pending", "susan.chang@example.com"}, []string{got.ItemCode, got.Status, got.Approver})
 	assert.JSONEq(t, "[]", string(a.send("GET", "/requests", elsa, "").Data), "empty, not null")
 	assert.Equal(t, http.StatusUnauthorized, a.send("GET", "/requests", "", "").Status)
+
+	r = a.send("GET", "/approvals?status=pending", susan, "")
+	assert.EqualValues(t, 1, r.Page.Total)
+	waiting := into[[]model.Approval](t, r)[0]
+	assert.Equal(t, []string{"brian.tseng@example.com", "give me payroll"}, []string{waiting.Requester, waiting.Message})
+	assert.EqualValues(t, 0, a.send("GET", "/approvals?status=rejected", susan, "").Page.Total)
+	assert.Equal(t, http.StatusBadRequest, a.send("GET", "/approvals?status=x", susan, "").Status)
+	assert.JSONEq(t, "[]", string(a.send("GET", "/approvals", brian, "").Data), "asking is not deciding")
+
+	path := fmt.Sprintf("/approvals/%d/", waiting.ID)
+	for _, token := range []string{brian, elsa} {
+		assert.Equal(t, http.StatusNotFound, a.send("POST", path+"approve", token, `{}`).Status)
+	}
+	assert.Equal(t, http.StatusUnauthorized, a.send("POST", path+"approve", "", `{}`).Status)
+	assert.Equal(t, http.StatusNotFound, a.send("POST", "/approvals/18446744073709551615/approve", susan, `{}`).Status)
+	for range 2 {
+		r = a.send("POST", path+"reject", susan, `{"comment":"no"}`)
+		require.Equal(t, http.StatusOK, r.Status)
+		assert.Equal(t, "rejected", into[model.Approval](t, r).Status)
+	}
+	r = a.send("POST", path+"approve", susan, `{}`)
+	assert.Equal(t, http.StatusConflict, r.Status)
+	assert.Equal(t, "AlreadyDecided", r.Error.Code)
+	assert.Equal(t, "no", into[[]model.AccessRequest](t, a.send("GET", "/requests", brian, ""))[0].Comment, "the requester sees why")
 }
 
 func TestBadInputIsRefused(t *testing.T) {

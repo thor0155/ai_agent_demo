@@ -27,7 +27,7 @@ type list struct {
 	Truncated bool                  `json:"truncated"`
 }
 
-const statuses = "status 的意思：pending 是等待主管審核，尚未開通；approved 是已核准、正在開通；executed 是已開通；failed 是無法開通，原因在 error_code。"
+const statuses = "status 的意思：pending 是等待主管審核，尚未開通；approved 是已核准、正在開通；executed 是已開通；failed 是無法開通，原因在 error_code；rejected 是主管駁回；expired 是主管沒有在期限內審核，可以重新申請。comment 是主管的意見。"
 
 func New(s Requests) []tool.Tool {
 	return []tool.Tool{
