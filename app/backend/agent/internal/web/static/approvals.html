@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>審核｜IT 服務代理</title>
+  <link rel="icon" href="/assets/icon.svg">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/approvals.js"></script>
+</head>
+<body>
+  <header>
+    <strong>IT 服務代理</strong>
+    <nav id="nav" hidden>
+      <a href="/">對話</a>
+      <a href="/approvals" aria-current="page">審核</a>
+    </nav>
+    <div id="user" class="user" hidden>
+      <span id="user-email"></span>
+      <button id="logout" type="button">登出</button>
+    </div>
+  </header>
+  <noscript>這個頁面需要 JavaScript。</noscript>
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="card">
+      <h1>登入</h1>
+      <label for="email">電子郵件</label>
+      <input id="email" type="email" autocomplete="username" required maxlength="254">
+      <label for="password">密碼</label>
+      <input id="password" type="password" autocomplete="current-password" required maxlength="128">
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit" class="primary">登入</button>
+      <div class="demo">
+        <p>示範帳號（密碼請看專案的 README）：</p>
+        <button type="button" data-email="brian.tseng@example.com">曾柏翰，財務部員工</button>
+        <button type="button" data-email="susan.chang@example.com">張淑芬，曾柏翰的主管</button>
+      </div>
+    </form>
+  </main>
+  <main id="app" class="approvals" hidden>
+    <div class="bar">
+      <h1>審核</h1>
+      <label for="status">顯示</label>
+      <select id="status" autocomplete="off">
+        <option value="pending">等待審核</option>
+        <option value="">全部</option>
+      </select>
+      <button id="refresh" type="button">重新整理</button>
+    </div>
+    <p id="approvals-error" class="error" role="alert"></p>
+    <div id="list"></div>
+    <button id="more" type="button" hidden>更多</button>
+  </main>
+  <p id="live" class="sr-only" role="status"></p>
+</body>
+</html>

@@ -13,6 +13,7 @@
 #   Docker is missing, so a skipped test fails the job: in CI they must run.
 #   Only the modules that changed; a change to pkg or to the shared
 #   .golangci.yml runs every module.
+#   For the agent also the tests of the pages' scripts, with the runner's Node.
 # - e2e: the compose stack, built from this commit, and every service's
 #   end-to-end suite, when the backend, its infra, compose or a task file
 #   changed.
@@ -165,6 +166,10 @@ jobs:
             echo "::error::tests were skipped; testcontainers needs Docker in CI"
             exit 1
           fi
+
+      - name: Tests of the pages' scripts
+        if: matrix.module == 'agent'
+        run: node --test internal/web/test/*.test.mjs
 
   e2e:
     needs: changes

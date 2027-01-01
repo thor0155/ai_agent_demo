@@ -14,13 +14,13 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them through the API. The web pages come next. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come answers from documents. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
-| 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice | 🚧 |
+| 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice; chat page and approval page | ✅ |
 | 4 | Answers from documents, with their sources | 📋 |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
 
@@ -28,7 +28,7 @@ In development: employees can sign in, ask about their own tickets, access and p
 
 ## Architecture
 
-Planned: the web pages, and vector search with pgvector.
+Planned: vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ Each service has its own database and account. The agent reaches IT data only th
 
 How each service works, with flow charts (in Traditional Chinese):
 
-- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, tables, limits
+- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the web pages, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 - [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
 
@@ -86,6 +86,8 @@ curl localhost:8091/readyz    # itsm
 curl localhost:8092/readyz    # agent
 ```
 
+Then open http://localhost:8092 and sign in as `brian.tseng@example.com` with the password `demo-password-1`. To approve the requests, open http://localhost:8092/approvals in another tab as the manager, `susan.chang@example.com`: each tab has its own sign-in.
+
 Without an API key, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
 
 A database volume from before the agent service lacks its database: run `task docker:infra docker:postgres:init` once first.
@@ -108,6 +110,7 @@ task agent:run
 
 ```bash
 task backend:test             # unit and integration tests (PostgreSQL and Redis in testcontainers)
+task backend:test:web         # the pages' scripts (Node 22.7+, no packages)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
 task itsm:e2e agent:e2e       # end-to-end, against the running stack
 E2E_MODEL=1 task agent:e2e    # also sends messages: billed, unless the stack runs with backend:up:fake
@@ -132,7 +135,7 @@ Every call but the sign-in carries the `access_token` as `Authorization: Bearer 
 | POST | `/auth/logout` | Revoke every token of the account |
 | GET | `/conversations` | The account's own conversations, the last used first, by page |
 | POST | `/conversations` | Start one: `{"title"}` and an `Idempotency-Key`; 201 when created now, 200 for a repeated request |
-| GET | `/conversations/:id/messages` | The messages with their answers, the newest first, by page |
+| GET | `/conversations/:id/messages` | The messages with their answers and keys, the newest first, by page |
 | POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
 | GET | `/requests` | The account's own requests for access with their status, the newest first, by page |
 | GET | `/approvals` | The requests the account decides on as the manager, by `status` and page, with what the employee wrote in the conversation up to the request |
@@ -159,7 +162,7 @@ curl localhost:8091/api/itsm/v1/tickets -H "X-Internal-Token: $(cat .secrets/int
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Pull requests and pushes to `main` that change code; daily | Per Go module: tidy, build, golangci-lint, govulncheck, tests with `-race`. End-to-end tests against the compose stack |
+| `ci.yml` | Pull requests and pushes to `main` that change code; daily | Per Go module: tidy, build, golangci-lint, govulncheck, tests with `-race`, and the tests of the pages' scripts. End-to-end tests against the compose stack |
 | `claude-code-review.yml` | Pull requests that are not drafts | Claude reviews the change by [docs/code-review-guidelines.md](docs/code-review-guidelines.md), read from the base branch, and comments; a person decides |
 | `claude.yml` | `@claude` in an issue, a comment or a review | Claude answers, or pushes a fix to a branch |
 
@@ -173,7 +176,7 @@ app/
 │   ├── go.work.example       local workspace template: task backend:work
 │   ├── pkg/                  project conventions: API error codes, idempotency keys, ITSM headers, keygen
 │   ├── itsm/                 mock IT system: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
-│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm; cmd/fakemodel
+│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm, internal/web (the pages); cmd/fakemodel
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them

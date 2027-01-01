@@ -164,7 +164,7 @@ func (s *Service) List(ctx context.Context, accountID, conversationID uint64, of
 		if err != nil {
 			return nil, 0, err
 		}
-		out = append(out, model.Message{Run: *run, Text: text, CreatedAt: r.StartedAt})
+		out = append(out, model.Message{Run: *run, IdempotencyKey: r.IdempotencyKey, Text: text, CreatedAt: r.StartedAt})
 	}
 	return out, total, nil
 }

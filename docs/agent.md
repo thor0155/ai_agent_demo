@@ -4,7 +4,7 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，�
 
 最重要的設計是：**模型只能提出要求，能不能做由後端決定**。模型被話術騙倒時，仍然拿不到其他員工的資料。
 
-目前可以查詢資料與申請權限。高風險的申請由主管用 API 審核，網頁還沒做；文件問答是第 4 步。
+目前可以查詢資料與申請權限。員工用聊天頁，主管用審核頁；文件問答是第 4 步。
 
 - [系統組成](#系統組成)
 - [登入](#登入)
@@ -12,6 +12,7 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，�
 - [工具呼叫迴圈](#工具呼叫迴圈)
 - [申請權限](#申請權限)
 - [主管審核](#主管審核)
+- [網頁](#網頁)
 - [權限如何把關](#權限如何把關)
 - [SSE 事件](#sse-事件)
 - [一次回答的狀態](#一次回答的狀態)
@@ -24,11 +25,14 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，�
 
 ```mermaid
 flowchart TB
-    E["員工"] -->|"HTTP / SSE"| H
+    E["員工<br/>聊天頁 /"] -->|"HTTP / SSE"| H
+    MG["主管<br/>審核頁 /approvals"] -->|HTTP| H
     subgraph agent["Agent 服務"]
+        W["internal/web<br/>兩個頁面的檔案"]
         H["handler<br/>驗證身分、限流、SSE"] --> C["service/chat<br/>對話歸屬、冪等、保存結果"]
         C --> L["internal/agent<br/>工具呼叫迴圈"]
         L --> M["internal/llm/claude<br/>模型"]
+        H --> AS
         L --> T["internal/tool/itsmtool<br/>5 個查詢工具"]
         L --> AT["internal/tool/accesstool<br/>申請、查進度"]
         AT --> AS["service/access<br/>風險、審核人、執行與重試"]
@@ -45,6 +49,7 @@ flowchart TB
 | 套件 | 負責 | 不負責 |
 |---|---|---|
 | `internal/handler` | HTTP、登入驗證、限流、SSE 格式 | 商業規則 |
+| `internal/web` | 兩個頁面與安全標頭，內嵌在執行檔裡 | 權限：頁面顯示或隱藏什麼都不算保護 |
 | `internal/service/chat` | 對話屬於誰、同一則訊息只回答一次、保存訊息與稽核紀錄 | 模型與工具的細節 |
 | `internal/service/access` | 申請的狀態、向 ITSM 查風險與主管、主管的決定、開通、重試與到期 | 判斷模型說的話 |
 | `internal/agent` | 問模型、執行工具、再問模型，直到有答案或到達上限 | 用哪個模型、工具做什麼 |
@@ -186,13 +191,13 @@ flowchart TD
 | `rejected` | 主管駁回，意見在 `comment` |
 | `expired` | 主管 7 天內沒有決定，可以重新申請 |
 
-員工用 `GET /requests` 查看自己的申請。
+員工在聊天頁的「我的申請」看到進度（`GET /requests`）。
 
 模型仍可能被工單裡的文字說服，替員工提出沒要求的申請。這時高風險的申請要通過主管，低風險的只會開通給員工本人，兩者都有稽核紀錄。
 
 ## 主管審核
 
-主管用 `GET /approvals?status=pending` 看到等自己決定的申請，再用 `POST /approvals/:id/approve` 或 `/reject` 決定。清單會同時列出 AI 寫的理由（`reason`）和員工的原話（`messages`），讓主管能看出兩者是否一致。
+主管在審核頁看到等自己決定的申請（`GET /approvals?status=pending`），再核准或駁回（`POST /approvals/:id/approve` 或 `/reject`）。清單會同時列出 AI 寫的理由（`reason`）和員工的原話（`messages`），讓主管能看出兩者是否一致。
 
 `messages` 是員工在同一個對話中、到提出申請為止的最近 10 則訊息，因為申請常分成幾次說完，最後一則可能只是「好，請送出」。更早還有幾則由 `earlier_messages` 標明。內容只包含員工寫的文字，不包含 AI 的回答與工具查到的資料。失敗的回答所對應的訊息沒有送進之後的對話，所以不列出。
 
@@ -219,6 +224,38 @@ stateDiagram-v2
 - **主管換人時**：申請仍由當時的主管決定，但 ITSM 會以 `InvalidApprover` 拒絕，員工需要重新申請。
 
 [失敗案例](attack-case.md)用一個完整的攻擊說明這些檢查如何擋下越權。
+
+## 網頁
+
+兩個頁面是原生的 HTML、CSS 與 JavaScript，用 `go:embed` 放進執行檔，不需要 npm，也不需要另外部署。它們只使用公開的 API，沒有特別的權限。
+
+| 頁面 | 內容 |
+|---|---|
+| 聊天頁 `/` | 登入、串流回答與工具進度、停止、對話紀錄、我的申請 |
+| 審核頁 `/approvals` | 待審與過去的申請，AI 寫的理由與員工的原話並列，核准或駁回並附上意見 |
+
+```mermaid
+sequenceDiagram
+    actor E as 員工（聊天頁）
+    participant A as Agent
+    actor M as 主管（審核頁）
+    participant I as ITSM
+    E->>A: 申請 payroll 權限，月底要核對薪資
+    A-->>E: 等待主管審核
+    Note over E: 「我的申請」顯示 pending，每 15 秒更新
+    M->>A: 打開審核頁
+    A-->>M: AI 寫的理由 + 員工的原話
+    M->>A: 確認後核准，附上意見
+    A->>I: 開通（固定的 key）
+    I-->>A: 已開通
+    A-->>M: executed
+    A-->>E: 「我的申請」顯示已開通與主管的意見
+```
+
+- **文字永遠是文字**：員工、主管、模型與工單的內容都以純文字放進頁面，從不當成 HTML。Content Security Policy 再擋一層：只執行本站的腳本，不執行行內腳本，並用 Trusted Types 讓瀏覽器拒絕把字串解析成 HTML。
+- **連線中斷時不會重複送出**：每則訊息有一個固定的 `Idempotency-Key`。結果不明時用同一個 key 再問，所以不會回答兩次。按「停止」後再試一次也一樣，因為伺服器可能剛好答完。已經確定失敗或取消的回答，才會換新的 key。`internal/web/test` 測試這些規則。
+- **登入資訊只留在這個分頁**：token 放在 `sessionStorage`，關閉分頁就消失。登入過期時，未送出的文字與結果不明的訊息（連同它的 key）也留在這個分頁，只有同一個帳號重新登入才會放回；主動登出則不保留。每個分頁各自登入，可以在兩個分頁分別登入員工與主管。代價是本站的腳本讀得到 token，所以才需要上面的 CSP；改用 HttpOnly cookie 則要另外防範 CSRF。
+- **事先告知**：輸入框下方固定顯示「申請高風險權限時，你的主管會看到你在這個對話中寫的訊息」，不依賴模型記得說。
 
 ## 權限如何把關
 

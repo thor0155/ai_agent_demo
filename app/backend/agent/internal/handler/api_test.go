@@ -27,6 +27,7 @@ import (
 	"aiagentdemo/agent/internal/service/conversations"
 	"aiagentdemo/agent/internal/testdb"
 	"aiagentdemo/agent/internal/tool"
+	"aiagentdemo/agent/internal/web"
 	"aiagentdemo/pkg/idempotency"
 
 	"github.com/gin-gonic/gin"
@@ -86,7 +87,7 @@ func newAPI(t *testing.T, rateScale int64, model ...fake.Step) *api {
 	h := httpserver.NewGinRouter(zap.NewNop(), &httpserver.HttpServerConfig{}, handler.ProvideHttpRouters(
 		handler.NewAuthController(a, verifier, limiter), handler.NewConversationController(c, verifier),
 		handler.NewMessageController(m, verifier, limiter),
-		handler.NewRequestController(r, verifier), handler.NewApprovalController(r, verifier)), nil, nil)
+		handler.NewRequestController(r, verifier), handler.NewApprovalController(r, verifier), web.NewController()), nil, nil)
 	return &api{t: t, h: h, rdb: rdb}
 }
 
