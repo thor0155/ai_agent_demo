@@ -161,6 +161,30 @@ func TestNotIndexedYet(t *testing.T) {
 	assert.NotEmpty(t, f.sections(t, employee, "密碼規則"))
 }
 
+// lateDao finishes the vectors right after the search has read the sections.
+type lateDao struct {
+	docd.DocDao
+	finish func()
+}
+
+func (d lateDao) Search(db *gorm.DB, model string, vector []float32, managers bool, limit int) ([]docd.Chunk, error) {
+	found, err := d.DocDao.Search(db, model, vector, managers, limit)
+	d.finish()
+	return found, err
+}
+
+// The section with the answer gets its vector too late to be found: that is
+// not "nothing found".
+func TestIndexedDuringTheSearch(t *testing.T) {
+	f := setup(t)
+	dao := f.docs
+	f.docs = lateDao{dao, func() { f.Index(t.Context()) }}
+	_, err := f.Search(t.Context(), employee, "密碼規則")
+	require.ErrorIs(t, err, ErrNotReady)
+	f.docs = dao
+	assert.NotEmpty(t, f.sections(t, employee, "密碼規則"))
+}
+
 // down is the embedding model when Ollama is not running.
 type down struct{ embed.Embedder }
 

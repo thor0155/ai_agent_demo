@@ -5,6 +5,7 @@ package docs
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,6 +20,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/db/postgres"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 const (
@@ -69,25 +71,30 @@ func (s *Service) Search(ctx context.Context, caller tool.Caller, question strin
 	if err != nil {
 		return nil, err
 	}
-	db := s.db.Session().WithContext(ctx)
-	chunks, err := s.docs.Search(db, s.embedder.Name(), vector, managers, maxPassages)
+	out := []model.Passage{} // empty, never null
+	// One snapshot for both queries: a vector written between them would make
+	// a section that was not searched look like one that was.
+	err = s.db.Session().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		chunks, err := s.docs.Search(tx, s.embedder.Name(), vector, managers, maxPassages)
+		if err != nil {
+			return err
+		}
+		for _, c := range chunks {
+			if c.Similarity >= s.min {
+				out = append(out, model.Passage{ID: c.ID, Document: c.Title, Section: c.Heading, Text: c.Content})
+			}
+		}
+		if len(out) > 0 {
+			return nil
+		}
+		missing, err := s.docs.Unindexed(tx, s.embedder.Name(), 1)
+		if err == nil && len(missing) > 0 {
+			err = errors.WithStack(ErrNotReady)
+		}
+		return err
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
-	}
-	out := make([]model.Passage, 0, len(chunks)) // empty, never null
-	for _, c := range chunks {
-		if c.Similarity >= s.min {
-			out = append(out, model.Passage{ID: c.ID, Document: c.Title, Section: c.Heading, Text: c.Content})
-		}
-	}
-	if len(out) == 0 {
-		missing, err := s.docs.Unindexed(db, s.embedder.Name(), 1)
-		if err != nil {
-			return nil, err
-		}
-		if len(missing) > 0 {
-			return nil, errors.WithStack(ErrNotReady)
-		}
 	}
 	return out, nil
 }
