@@ -280,13 +280,19 @@ func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.
 }
 
 // take uses n bytes of room, or nothing when there are not as many. Less than
-// 0 gives some back.
+// 0 gives some back, which always works: room is never below 0, not even for
+// a moment.
 func take(room *atomic.Int64, n int) bool {
-	if room.Add(-int64(n)) >= 0 {
-		return true
+	for {
+		old := room.Load()
+		left := old - int64(n)
+		if left < 0 {
+			return false
+		}
+		if room.CompareAndSwap(old, left) {
+			return true
+		}
 	}
-	room.Add(int64(n))
-	return false
 }
 
 // invoke bounds the call's time, and turns a panic, which would end the whole

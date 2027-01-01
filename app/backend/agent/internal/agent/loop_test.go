@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -169,6 +170,27 @@ func TestRoomIsKeptForParallelCalls(t *testing.T) {
 		}))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ok", "ok ResultTooLarge", "ok"}, outcomes(tr, "1", "2", "3"))
+}
+
+func TestGivingRoomBackNeverFails(t *testing.T) {
+	var room atomic.Int64
+	var failed atomic.Int32
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 200_000 {
+			take(&room, 1<<40) // never that much
+		}
+	})
+	wg.Go(func() {
+		for range 200_000 {
+			if !take(&room, -1) {
+				failed.Add(1)
+			}
+		}
+	})
+	wg.Wait()
+	assert.Zero(t, failed.Load())
+	assert.EqualValues(t, 200_000, room.Load())
 }
 
 func outcomes(tr *trace, ids ...string) []string {
