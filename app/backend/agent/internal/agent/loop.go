@@ -106,6 +106,16 @@ type ToolRecord struct {
 	Duration  time.Duration
 }
 
+// Answered tells whether the tool has looked something up: a refusal such as
+// NotFound is an answer, one from before the lookup is not.
+func (r ToolRecord) Answered() bool {
+	switch r.Code {
+	case tool.CodeInvalidInput, codeUnknownTool, codeTooMany:
+		return false
+	}
+	return r.Outcome != OutcomeError
+}
+
 type Input struct {
 	Caller tool.Caller
 	// Messages is the conversation, ending with the user's new message.

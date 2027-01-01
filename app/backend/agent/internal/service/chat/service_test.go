@@ -22,6 +22,7 @@ import (
 	"aiagentdemo/agent/internal/model/entity"
 	"aiagentdemo/agent/internal/testdb"
 	"aiagentdemo/agent/internal/tool"
+	"aiagentdemo/agent/internal/tool/doctool"
 	"aiagentdemo/agent/internal/tool/itsmtool"
 	"aiagentdemo/pkg/apierr"
 	"aiagentdemo/pkg/itsmapi"
@@ -70,6 +71,15 @@ func (s *itsmStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type docsStub struct{}
+
+func (docsStub) Search(_ context.Context, _ tool.Caller, question string) ([]model.Passage, error) {
+	if question == "down" {
+		return nil, errors.New("connection refused")
+	}
+	return []model.Passage{{ID: 7, Document: "VPN", Section: "時間", Text: "12 小時"}}, nil
+}
+
 type fixture struct {
 	*Service
 	t    *testing.T
@@ -81,7 +91,7 @@ func setup(t *testing.T, m llm.Model, timeout time.Duration) *fixture {
 	db, stub := testdb.Component(t, &env), &itsmStub{}
 	srv := httptest.NewServer(stub)
 	t.Cleanup(srv.Close)
-	set, err := tool.NewSet(itsmtool.New(itsm.New(srv.URL, "x", time.Second, nil))...)
+	set, err := tool.NewSet(append(itsmtool.New(itsm.New(srv.URL, "x", time.Second, nil)), doctool.New(docsStub{})...)...)
 	require.NoError(t, err)
 	loop := agent.NewLoop(m, set, agent.DefaultLimits, zap.NewNop())
 	return &fixture{t: t, gdb: db.Session(), itsm: stub,
@@ -308,6 +318,49 @@ func TestListShowsARunCutOffAsInterrupted(t *testing.T) {
 
 	_, _, err = f.List(ctx, leo, c, 0, 10)
 	assert.Equal(t, errorx.ErrorCodeNotFound, errorx.GetCode(err))
+}
+
+// Whatever the model says, the sources are what the search has found, and they
+// stay with the answer.
+func TestSources(t *testing.T) {
+	search := func(id, question string) fake.Step {
+		return fake.Use(fake.Call(id, "search_docs", `{"question":"`+question+`"}`))
+	}
+	f := setup(t, fake.New(
+		search("1", "vpn"), fake.Say("最長 12 小時 [D7]，也有人說 3 天 [D8]。"),
+		fake.Say("再說一次：12 小時 [D7]。"),
+		fake.Say("密碼要 99 個字 [D8]。"),
+		search("2", "down"), fake.Say("大概 12 小時。"),
+		fake.Use(fake.Call("3", "get_ticket", `{"ticket_no":"IT-1009"}`)), fake.Say("沒有這張工單。"),
+		fake.Use(fake.Call("4", "search_docs", `{"query":"vpn"}`), fake.Call("5", "web_search", `{}`)), fake.Say("可以連 6 台 [1]。"),
+	), time.Minute)
+	c := f.conversation(irene)
+	vpn := []model.Source{{ID: 7, Number: 1, Document: "VPN", Section: "時間", Text: "12 小時"}}
+	var runs []model.Run
+	for i, want := range []model.Run{
+		{Answer: "最長 12 小時 [1]，也有人說 3 天。", Sources: vpn, LookedUp: true},
+		{Answer: "再說一次：12 小時 [1]。", Sources: vpn}, // found before
+		{Answer: "密碼要 99 個字。"},
+		{Answer: "大概 12 小時。"},
+		{Answer: "沒有這張工單。", LookedUp: true}, // a refusal is an answer too
+		{Answer: "可以連 6 台。"},                // but not one that looked nothing up
+	} {
+		key := string(rune('a' + i))
+		r, err := f.Send(ctx, irene, c, key, "hi", ignore)
+		require.NoError(t, err)
+		want.ID, want.Status = r.ID, entity.RunCompleted
+		assert.Equal(t, want, *r)
+		again, err := f.Send(ctx, irene, c, key, "hi", ignore)
+		require.NoError(t, err)
+		assert.Equal(t, r, again)
+		runs = append(runs, *r)
+	}
+	list, _, err := f.List(ctx, irene, c, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, list, len(runs))
+	for i, m := range list { // the newest first
+		assert.Equal(t, runs[len(runs)-1-i], m.Run)
+	}
 }
 
 func TestAFullConversation(t *testing.T) {

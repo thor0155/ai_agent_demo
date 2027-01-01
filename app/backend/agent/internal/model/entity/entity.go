@@ -48,6 +48,8 @@ type Run struct {
 	OutputTokens     int64
 	CacheReadTokens  int64
 	CacheWriteTokens int64
+	Sources          *string // JSON; nil when the documents were not searched
+	LookedUp         bool    // a tool has looked something up
 	IdempotencyKey   string
 	RequestHash      []byte
 	StartedAt        time.Time

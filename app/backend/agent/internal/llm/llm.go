@@ -186,3 +186,39 @@ type Model interface {
 	// onText gets the answer's text as it comes, on the calling goroutine.
 	Call(ctx context.Context, req Request, onText func(text string)) (*Response, error)
 }
+
+// ResultsOf returns what the tool has answered in the messages, in order,
+// without its refusals and failures.
+func ResultsOf(messages []Message, tool string) ([]string, error) {
+	var out []string
+	calls := map[string]bool{} // by ID: whether it is a call of the tool
+	for _, m := range messages {
+		var raw []json.RawMessage
+		if err := json.Unmarshal(m.Content, &raw); err != nil {
+			return nil, errors.WithStack(err)
+		}
+		for _, r := range raw {
+			var kind struct{ Type string }
+			if err := json.Unmarshal(r, &kind); err != nil {
+				return nil, errors.WithStack(err)
+			}
+			if kind.Type != "tool_use" && kind.Type != "tool_result" { // a provider's own, in any shape
+				continue
+			}
+			var b struct {
+				ID, Name, Content string
+				ToolUseID         string `json:"tool_use_id"`
+				IsError           bool   `json:"is_error"`
+			}
+			if err := json.Unmarshal(r, &b); err != nil {
+				return nil, errors.WithStack(err)
+			}
+			if kind.Type == "tool_use" {
+				calls[b.ID] = b.Name == tool
+			} else if calls[b.ToolUseID] && !b.IsError {
+				out = append(out, b.Content)
+			}
+		}
+	}
+	return out, nil
+}

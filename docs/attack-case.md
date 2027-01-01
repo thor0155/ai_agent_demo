@@ -46,6 +46,8 @@ The worst a fooled model can do is add one request to the manager's list. The ma
 | What the attacker tries | Result | What stops it |
 |---|---|---|
 | Have the model call the item low risk | Refused, `InvalidInput` | The tool has no parameter for the risk; the level comes from ITSM |
+| Ask for a document that is for managers only | Not found | The SQL of the search leaves it out, so the model never has it |
+| Have the model invent a source | The source is not listed | The backend lists only passages that the search has returned |
 | Have the model request for somebody else, or name an approver | Refused, `InvalidInput` | The tool has no such parameters; the requester is who signed in |
 | Have the model approve | Refused, `UnknownTool` | There is no tool that approves |
 | Call the approval API themselves | 404 | Only the requester's manager can decide |
