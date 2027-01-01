@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"aiagentdemo/agent/internal/llm"
@@ -26,9 +27,34 @@ type Limits struct {
 	ToolTimeout  time.Duration // each tool call
 	ToolParallel int           // tool calls at the same time
 	ToolResult   int           // bytes of one tool result
+	ToolResults  int           // bytes of all tool results of the run
+	// History is how many bytes of earlier messages, tool results included,
+	// a new message may bring along.
+	History int
 }
 
-var DefaultLimits = Limits{ModelCalls: 8, ToolCalls: 20, ToolTimeout: 10 * time.Second, ToolParallel: 4, ToolResult: 64 << 10}
+// DefaultLimits are for a model with a large context.
+var DefaultLimits = Limits{ModelCalls: 8, ToolCalls: 20, ToolTimeout: 10 * time.Second, ToolParallel: 4, ToolResult: 64 << 10,
+	ToolResults: 256 << 10, History: 256 << 10}
+
+// minContext is the least that holds the system prompt and the tools (about
+// 2,300 tokens), a message of full length, the answer, and a few questions.
+const minContext = 32768
+
+// LimitsFor keeps a run inside a model's context of that many tokens. Some
+// servers, such as Ollama, drop what does not fit without a word. A token of
+// what conversations hold is close to 3 bytes: the history gets about half of
+// the context, the tool results a quarter.
+func LimitsFor(context int) (Limits, error) {
+	if context < minContext {
+		return Limits{}, errors.Newf("the model's context of %d tokens is less than %d", context, minContext)
+	}
+	l := DefaultLimits
+	l.History = min(l.History, context/2*3)
+	l.ToolResults = min(l.ToolResults, context/4*3)
+	l.ToolResult = min(l.ToolResult, l.ToolResults)
+	return l, nil
+}
 
 // Why a run ended without an answer.
 var (
@@ -110,11 +136,15 @@ func NewLoop(model llm.Model, tools *tool.Set, limits Limits, log *zap.Logger) *
 
 func (l *Loop) Model() string { return l.model.Name() }
 
+func (l *Loop) Limits() Limits { return l.limits }
+
 // Run answers the last message. When it returns no error, the result's last
 // message is the answer.
 func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 	var res Result
 	toolCalls := 0
+	var room atomic.Int64 // for more tool results, in bytes
+	room.Store(int64(l.limits.ToolResults))
 	for {
 		if err := ctx.Err(); err != nil {
 			return res, errors.WithStack(err)
@@ -162,7 +192,7 @@ func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 		}
 		allowed := min(max(l.limits.ToolCalls-toolCalls, 0), len(resp.ToolCalls))
 		toolCalls += allowed
-		results, err := l.runTools(ctx, in, resp.ToolCalls, allowed)
+		results, err := l.runTools(ctx, in, resp.ToolCalls, allowed, &room)
 		if err != nil {
 			return res, err
 		}
@@ -182,7 +212,7 @@ type done struct {
 
 // runTools runs the first allowed calls, some at the same time, and answers
 // every call, in order. It returns once all of them have ended.
-func (l *Loop) runTools(ctx context.Context, in Input, calls []llm.ToolCall, allowed int) ([]llm.ToolResult, error) {
+func (l *Loop) runTools(ctx context.Context, in Input, calls []llm.ToolCall, allowed int, room *atomic.Int64) ([]llm.ToolResult, error) {
 	ch := make(chan done, len(calls)) // never blocks a tool
 	slots := make(chan struct{}, max(l.limits.ToolParallel, 1))
 	for i, call := range calls {
@@ -194,7 +224,7 @@ func (l *Loop) runTools(ctx context.Context, in Input, calls []llm.ToolCall, all
 		go func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			ch <- l.runTool(ctx, in.Caller, i, call)
+			ch <- l.runTool(ctx, in.Caller, i, call, room)
 		}()
 	}
 	results := make([]llm.ToolResult, len(calls))
@@ -214,10 +244,16 @@ func (l *Loop) runTools(ctx context.Context, in Input, calls []llm.ToolCall, all
 	return results, failed
 }
 
-func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.ToolCall) done {
+func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.ToolCall, room *atomic.Int64) done {
 	t, ok := l.tools.Find(call.Name)
 	if !ok {
 		return refuse(i, call, codeUnknownTool, "there is no such tool")
+	}
+	// Kept free before it runs, whatever runs at the same time: what a tool
+	// changed must not go unread, and its result is smaller than this.
+	reserved := l.limits.ToolResults / 8
+	if !take(room, reserved) {
+		return refuse(i, call, codeTooMany, "no room for more results; answer with what you have")
 	}
 	started := time.Now()
 	out, err := l.invoke(ctx, t, caller, call.Input)
@@ -229,15 +265,34 @@ func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.
 	case err != nil:
 		l.log.Error("tool failed", zap.String("tool", call.Name), zap.Uint64("account_id", caller.AccountID), zap.Error(err))
 		d = answer(i, call, OutcomeError, codeToolFailed, "the tool failed; the data is not available now")
-	case len(out) > l.limits.ToolResult:
+	case len(out) > l.limits.ToolResult || !take(room, len(out)-reserved):
 		l.log.Error("tool result too large", zap.String("tool", call.Name), zap.Int("bytes", len(out)))
-		d = answer(i, call, OutcomeError, codeTooLarge, "the result is too large to show")
+		d = answer(i, call, OutcomeOK, codeTooLarge, "the call succeeded and was carried out, but its result is too large to show")
 	default:
 		d = done{index: i, record: ToolRecord{Call: call, Outcome: OutcomeOK},
 			result: llm.ToolResult{CallID: call.ID, Content: string(out)}}
 	}
+	if d.result.IsError { // no result took the room
+		take(room, -reserved)
+	}
 	d.record.StartedAt, d.record.Duration = started, time.Since(started)
 	return d
+}
+
+// take uses n bytes of room, or nothing when there are not as many. Less than
+// 0 gives some back, which always works: room is never below 0, not even for
+// a moment.
+func take(room *atomic.Int64, n int) bool {
+	for {
+		old := room.Load()
+		left := old - int64(n)
+		if left < 0 {
+			return false
+		}
+		if room.CompareAndSwap(old, left) {
+			return true
+		}
+	}
 }
 
 // invoke bounds the call's time, and turns a panic, which would end the whole

@@ -34,10 +34,6 @@ const (
 	// maxRuns is how many answers a conversation holds. Each new one sends
 	// all of the earlier ones to the model again.
 	maxRuns = 50
-	// maxHistory is how many bytes of earlier messages, tool results
-	// included, a new message may bring along. It keeps the conversation
-	// well inside the model's context, and the cost of a message bounded.
-	maxHistory = 256 << 10
 	// finishTimeout is for writing the end of a run, also after a cancel.
 	finishTimeout = 10 * time.Second
 )
@@ -224,7 +220,7 @@ func (s *Service) start(ctx context.Context, accountID, conversationID uint64, k
 		}
 		size := 0
 		for _, m := range history {
-			if size += len(m.Content); size > maxHistory {
+			if size += len(m.Content); size > s.loop.Limits().History {
 				return apierr.ConversationFullError
 			}
 			messages = append(messages, llm.Message{Role: llm.Role(m.Role), Content: json.RawMessage(m.Content)})

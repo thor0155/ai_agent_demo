@@ -209,7 +209,14 @@ jobs:
       - name: agent
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         run: task agent:e2e
-        env: { E2E_MODEL: "1" } # also the tests that send messages to the model
+        env: { E2E_MODEL: claude } # also the tests that send messages to the model
+      - name: agent, with a model behind OpenAI's API
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: |
+          task backend:up:fake FORMAT=openai
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8092/readyz > /dev/null
+          task agent:e2e
+        env: { E2E_MODEL: openai }
 
       - name: Collect the services' logs
         if: failure()

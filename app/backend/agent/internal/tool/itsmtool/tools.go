@@ -29,7 +29,11 @@ type list[T any] struct {
 }
 
 func newList[T any](items []T, limit int, err error) (any, error) {
-	return list[T]{Items: items, Truncated: len(items) >= limit}, refusal(err)
+	if err != nil {
+		return nil, refusal(err)
+	}
+	fit, cut, err := tool.Newest(items)
+	return list[T]{Items: fit, Truncated: cut || len(items) >= limit}, err
 }
 
 func New(c *itsm.Client) []tool.Tool {

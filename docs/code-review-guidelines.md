@@ -37,8 +37,9 @@ mention it as a finding.
   version in Redis) and keep conversations. `internal/agent` is its own
   tool-calling loop (no agent framework), `internal/tool` what the model can
   ask for, `internal/llm` the model behind an interface (`fake` in tests).
-  `internal/llm/claude` calls Claude; `internal/llm/fakeapi` (`cmd/fakemodel`)
-  is a stand-in for its API that CI's end-to-end tests use.
+  `internal/llm/claude` calls Claude, `internal/llm/openai` Ollama (the
+  default), OpenAI and Gemini; `internal/llm/fakeapi` (`cmd/fakemodel`) is a
+  stand-in for both APIs that CI's end-to-end tests use.
 - Service boundaries: each service owns its own PostgreSQL database. No
   service may read or write another service's database; the agent reaches IT
   data through the ITSM API only.

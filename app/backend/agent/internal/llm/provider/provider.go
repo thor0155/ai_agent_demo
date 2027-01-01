@@ -19,6 +19,8 @@ func New(cfg llm.Config, log *zap.Logger) (llm.Model, error) {
 		return claude.New(cfg, log)
 	case "openai":
 		return openai.New(cfg)
+	case "ollama":
+		return openai.NewOllama(cfg)
 	}
-	return nil, errors.Newf("unknown model provider %q: claude or openai", cfg.Provider)
+	return nil, errors.Newf("unknown model provider %q: ollama, claude or openai", cfg.Provider)
 }

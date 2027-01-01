@@ -130,17 +130,19 @@ func isRefusal(err error) bool { _, ok := err.(*tool.Refusal); return ok }
 // The longest lists ITSM can hold fit into a tool result, and say that there
 // may be more.
 func TestLongLists(t *testing.T) {
+	smallest, err := agent.LimitsFor(32768)
+	require.NoError(t, err)
 	entry := `{"title":"` + strings.Repeat("字", 200) + `"},`
 	set, _ := server(t, 200, `{"data":[`+strings.TrimSuffix(strings.Repeat(entry, itsm.MaxTickets), ",")+`]}`)
 	out, err := run(t, set, "list_my_tickets", `{}`)
 	require.NoError(t, err)
 	assert.Contains(t, out, `"truncated":true`)
-	assert.Less(t, len(out), agent.DefaultLimits.ToolResult)
+	assert.Less(t, 2*len(out), smallest.ToolResults, "two of them, with the smallest model")
 
 	entry = `{"reason":"` + strings.Repeat("字", 500) + `"},`
 	set, _ = server(t, 200, `{"data":[`+strings.TrimSuffix(strings.Repeat(entry, itsm.MaxAccessRequests), ",")+`]}`)
 	out, err = run(t, set, "list_my_access", `{}`)
 	require.NoError(t, err)
 	assert.Contains(t, out, `"truncated":true`)
-	assert.Less(t, len(out), agent.DefaultLimits.ToolResult)
+	assert.Less(t, 2*len(out), smallest.ToolResults, "two of them, with the smallest model")
 }

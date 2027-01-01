@@ -45,6 +45,7 @@ Each service has its own database and account. The agent reaches IT data only th
 
 How each service works, with flow charts (in Traditional Chinese):
 
+- [Setup](docs/setup.md): what to install, where it comes from, Ollama, and how to change to Claude Haiku
 - [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the web pages, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 - [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
@@ -54,7 +55,7 @@ How each service works, with flow charts (in Traditional Chinese):
 | Use | Choice | Status |
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
-| The agent's model | Claude Haiku 5.5 through Anthropic's Go SDK (`anthropic-sdk-go/v2`), or a model behind the Chat Completions API (OpenAI, Gemini, Ollama) through OpenAI's (`openai-go/v4`). [Settings](docs/agent.md#設定) choose; OpenAI's newest models have [limits](docs/agent.md#呼叫模型的方式). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ tested against stand-in APIs; not yet with a real model |
+| The agent's model | Qwen 3.5 4B on your own machine with Ollama, free, through OpenAI's Go SDK (`openai-go/v4`). Instead: Claude Haiku 5.5 through Anthropic's (`anthropic-sdk-go/v2`), or OpenAI or Gemini. [Settings](docs/agent.md#設定) choose; OpenAI's newest models have [limits](docs/agent.md#呼叫模型的方式). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ [tried](docs/agent.md#實測結果) with Ollama; the others against stand-in APIs only |
 | Embeddings for document search | Not chosen yet; the vectors go into pgvector | 📋 |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.
@@ -73,14 +74,17 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 - Go 1.27.5+
 - [Task](https://taskfile.dev/) 3.x
 - Docker with Compose
-- For real answers, a Claude API key or sign-in, or [another provider](docs/agent.md#呼叫模型的方式). The provider bills each message. Without one, a scripted stand-in runs the whole stack
+- For real answers, [Ollama](https://ollama.com/download), or a Claude API key ([billed](docs/setup.md#改用-claude-haiku)). Without either, a scripted stand-in runs the whole stack
+
+[Setup](docs/setup.md) has the download pages and the steps, in Traditional Chinese.
 
 ## Quick start
 
 ### A. Everything in containers
 
 ```bash
-cp .env.example .env          # set ANTHROPIC_API_KEY in it
+cp .env.example .env          # names the model; Claude Haiku is there too, ready to use with a key
+task ollama:setup             # downloads the model, 3.3 GB, once
 task docker:up                # builds the images, then starts the database, migrations, sample data and services
 curl localhost:8091/readyz    # itsm
 curl localhost:8092/readyz    # agent
@@ -88,7 +92,7 @@ curl localhost:8092/readyz    # agent
 
 Then open http://localhost:8092 and sign in as `brian.tseng@example.com` with the password `demo-password-1`. To approve the requests, open http://localhost:8092/approvals in another tab as the manager, `susan.chang@example.com`: each tab has its own sign-in.
 
-Without an API key, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
+Without a model, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
 
 A database volume from before the agent service lacks its database: run `task docker:infra docker:postgres:init` once first.
 
@@ -102,7 +106,7 @@ task itsm:migrate             # create the tables
 task itsm:seed                # load the sample data, the same every time (-- --reset replaces what is there)
 task itsm:run
 task agent:migrate agent:seed  # in another terminal: the same for the agent
-ant auth login                # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+task ollama:setup             # once
 task agent:run
 ```
 
@@ -113,7 +117,7 @@ task backend:test             # unit and integration tests (PostgreSQL and Redis
 task backend:test:web         # the pages' scripts (Node 22.7+, no packages)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
 task itsm:e2e agent:e2e       # end-to-end, against the running stack
-E2E_MODEL=1 task agent:e2e    # also sends messages: billed, unless the stack runs with backend:up:fake
+E2E_MODEL=claude task agent:e2e  # also sends messages, to the stand-in: after backend:up:fake (openai: after backend:up:fake FORMAT=openai)
 ```
 
 ## Agent API

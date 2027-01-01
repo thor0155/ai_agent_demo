@@ -35,6 +35,7 @@ type wire struct {
 var wires = []wire{
 	{"claude", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", writeClaude, `{"type":"error","error":{"type":"invalid_request_error","message":"no such model"}}`},
 	{"openai", "OPENAI_BASE_URL", "", writeOpenAI, `{"error":{"type":"invalid_request_error","message":"no such model"}}`},
+	{"ollama", "OLLAMA_BASE_URL", "", writeOpenAI, `{"error":{"type":"invalid_request_error","message":"no such model"}}`},
 }
 
 type object = map[string]any
@@ -258,4 +259,24 @@ func TestAConversationChangesProvider(t *testing.T) {
 func TestUnknownProvider(t *testing.T) {
 	_, err := New(llm.Config{Provider: "x", Name: "m", Effort: "medium", MaxTokens: 1}, zap.NewNop())
 	assert.ErrorContains(t, err, `"x"`)
+}
+
+// OpenAI's key is not for Ollama, and nothing of a conversation with Ollama
+// goes to OpenAI.
+func TestOllamaIsNotOpenAI(t *testing.T) {
+	var authorization []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorization = append(authorization, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "text/event-stream")
+		writeOpenAI(w, reply{text: []string{"ok"}, stop: llm.StopEndTurn})
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("OLLAMA_BASE_URL", srv.URL)
+	t.Setenv("OPENAI_API_KEY", "secret-key")
+	t.Setenv("OPENAI_BASE_URL", "https://openai.invalid")
+	m, err := New(llm.Config{Provider: "ollama", Name: "m", Effort: llm.EffortDefault, MaxTokens: 1}, zap.NewNop())
+	require.NoError(t, err)
+	_, err = m.Call(t.Context(), llm.Request{}, ignore)
+	require.NoError(t, err)
+	assert.Equal(t, []string{""}, authorization)
 }

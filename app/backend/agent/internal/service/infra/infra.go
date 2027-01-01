@@ -70,6 +70,10 @@ func ProvideModel(cfg *config.Config, log *zap.Logger) (llm.Model, error) {
 	return provider.New(cfg.Model, log)
 }
 
-func ProvideLoop(m llm.Model, tools *tool.Set, log *zap.Logger) *agent.Loop {
-	return agent.NewLoop(m, tools, agent.DefaultLimits, log)
+func ProvideLoop(cfg *config.Config, m llm.Model, tools *tool.Set, log *zap.Logger) (*agent.Loop, error) {
+	limits, err := agent.LimitsFor(cfg.Model.Context)
+	if err != nil {
+		return nil, err
+	}
+	return agent.NewLoop(m, tools, limits, log), nil
 }

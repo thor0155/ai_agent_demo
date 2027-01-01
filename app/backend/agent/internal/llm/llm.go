@@ -133,7 +133,7 @@ const PrivateType = "private"
 
 // Config is a model, whichever provider it is from.
 type Config struct {
-	// Provider is the adapter: claude or openai.
+	// Provider is ollama, claude or openai.
 	Provider string `mapstructure:"provider"`
 	// Name is the model's ID at the provider, such as claude-haiku-5-5.
 	Name string `mapstructure:"name"`
@@ -143,6 +143,8 @@ type Config struct {
 	Effort string `mapstructure:"effort"`
 	// MaxTokens bounds the output of one call, thinking included.
 	MaxTokens int64 `mapstructure:"maxTokens"`
+	// Context is how many tokens the model can read at once.
+	Context int `mapstructure:"context"`
 }
 
 const EffortDefault = "default"

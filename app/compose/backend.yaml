@@ -92,14 +92,18 @@ services:
       DB_POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD:-agent_dev_pw}
       DB_REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev_pw}
       RATE_LIMIT_MULTIPLIER: ${RATE_LIMIT_MULTIPLIER:-100} # for repeated test runs
-      # without a key the service runs, and every message fails (ModelFailed)
+      # Ollama on the host, unless .env names another model. Without the model
+      # or its key the service runs, and every message fails (ModelFailed).
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1/}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-} # set by task backend:up:fake
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
-      MODEL_PROVIDER: ${MODEL_PROVIDER:-claude}
-      MODEL_NAME: ${MODEL_NAME:-claude-haiku-5-5}
-      MODEL_EFFORT: ${MODEL_EFFORT:-medium}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-ollama}
+      MODEL_NAME: ${MODEL_NAME:-it-agent}
+      MODEL_EFFORT: ${MODEL_EFFORT:-none}
+      MODEL_CONTEXT: ${MODEL_CONTEXT:-32768}
+      RUN_TIMEOUT: ${RUN_TIMEOUT:-5m} # long, for a model on a CPU
     extra_hosts: ["host.docker.internal:host-gateway"] # Ollama on the host; Docker Desktop has it, Linux does not
     volumes: ["../.secrets:/secrets:ro"]
     ports: ["127.0.0.1:8092:8080"]

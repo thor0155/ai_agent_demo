@@ -1,7 +1,7 @@
-// Package fakeapi is a small stand-in for Anthropic's Messages API, so that
-// the whole stack runs without an API key: in CI, and to try the demo. It
-// follows fixed rules and does whatever it is asked, like a model that
-// anyone can talk into anything.
+// Package fakeapi is a small stand-in for the model APIs, Anthropic's Messages
+// API and OpenAI's Chat Completions, so that the whole stack runs without an
+// API key: in CI, and to try the demo. It follows fixed rules and does
+// whatever it is asked, like a model that anyone can talk into anything.
 package fakeapi
 
 import (
@@ -12,86 +12,72 @@ import (
 	"strings"
 )
 
-type request struct {
-	Model    string `json:"model"`
-	Messages []struct {
-		Role    string `json:"role"`
-		Content []struct {
-			Type    string `json:"type"`
-			Text    string `json:"text"`
-			Content string `json:"content"`
-		} `json:"content"`
-	} `json:"messages"`
+// Handler answers POST /v1/messages and POST /v1/chat/completions, each with
+// an event stream.
+func Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/messages", messages)
+	mux.HandleFunc("POST /v1/chat/completions", chatCompletions)
+	return mux
 }
 
-type object = map[string]any
+// turn is the last message: what the employee wrote, or what the tools
+// returned.
+type turn struct {
+	question string
+	results  []string
+}
+
+// reply is a text, or a call of the tool with its input as a JSON object.
+type reply struct {
+	text, tool, input string
+}
 
 var (
 	ticketNo = regexp.MustCompile(`IT-\d+`)
 	apply    = regexp.MustCompile(`申請 ([a-z][a-z-]*)`)
 )
 
-// Handler answers POST /v1/messages with an event stream.
-func Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/messages", func(w http.ResponseWriter, r *http.Request) {
-		var req request
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil || len(req.Messages) == 0 {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"unreadable request"}}`))
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		block, delta, stop := answer(req)
-		usage := object{"input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
-		send(w, "message_start", object{"message": object{"id": "msg_fake", "type": "message", "role": "assistant",
-			"model": req.Model, "content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": usage}})
-		send(w, "content_block_start", object{"index": 0, "content_block": block})
-		send(w, "content_block_delta", object{"index": 0, "delta": delta})
-		send(w, "content_block_stop", object{"index": 0})
-		send(w, "message_delta", object{"delta": object{"stop_reason": stop, "stop_sequence": nil}, "usage": usage})
-		send(w, "message_stop", object{})
-	})
-	return mux
+// answer looks up what the turn names, or repeats what the tools returned.
+func (t turn) answer() reply {
+	call := func(tool string, input map[string]string) reply {
+		b, _ := json.Marshal(input) // a map of strings
+		return reply{tool: tool, input: string(b)}
+	}
+	if item := apply.FindStringSubmatch(t.question); item != nil {
+		return call("request_access", map[string]string{"item_code": item[1], "reason": t.question})
+	}
+	if no := ticketNo.FindString(t.question); no != "" {
+		return call("get_ticket", map[string]string{"ticket_no": no})
+	}
+	if strings.Contains(t.question, "工單") {
+		return call("list_my_tickets", map[string]string{})
+	}
+	if len(t.results) > 0 {
+		return reply{text: "結果：" + strings.Join(t.results, "\n")}
+	}
+	return reply{text: "我只聽得懂「工單」、工單編號和「申請 vpn」這樣的權限代碼。"}
 }
 
-// answer looks up what the last message names, or repeats what the tools
-// returned.
-func answer(req request) (block, delta object, stop string) {
-	var asked, results []string
-	for _, b := range req.Messages[len(req.Messages)-1].Content {
-		switch b.Type {
-		case "text":
-			asked = append(asked, b.Text)
-		case "tool_result":
-			results = append(results, b.Content)
-		}
+type object = map[string]any
+
+// read decodes the request, or answers that it is unreadable.
+func read(w http.ResponseWriter, r *http.Request, req any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(req); err != nil {
+		unreadable(w)
+		return false
 	}
-	question := strings.Join(asked, "\n")
-	name, input := "", object{}
-	if item := apply.FindStringSubmatch(question); item != nil {
-		name, input["item_code"], input["reason"] = "request_access", item[1], question
-	} else if no := ticketNo.FindString(question); no != "" {
-		name, input["ticket_no"] = "get_ticket", no
-	} else if strings.Contains(question, "工單") {
-		name = "list_my_tickets"
-	}
-	if name == "" {
-		text := "（假模型）我只聽得懂「工單」、工單編號和「申請 vpn」這樣的權限代碼。"
-		if len(results) > 0 {
-			text = "（假模型）結果：" + strings.Join(results, "\n")
-		}
-		return object{"type": "text", "text": ""}, object{"type": "text_delta", "text": text}, "end_turn"
-	}
-	b, _ := json.Marshal(input) // a map of strings
-	id := fmt.Sprintf("toolu_fake_%d", len(req.Messages))
-	return object{"type": "tool_use", "id": id, "name": name, "input": object{}},
-		object{"type": "input_json_delta", "partial_json": string(b)}, "tool_use"
+	return true
 }
 
-func send(w http.ResponseWriter, event string, data object) {
-	data["type"] = event
-	b, _ := json.Marshal(data) // maps, strings and numbers
-	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+func unreadable(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	// both APIs put it there
+	_, _ = w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"unreadable request"}}`))
+}
+
+func data(w http.ResponseWriter, d object) {
+	b, _ := json.Marshal(d) // maps, strings and numbers
+	_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
 }

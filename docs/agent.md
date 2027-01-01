@@ -41,8 +41,8 @@ flowchart TB
         T --> IC["internal/client/itsm"]
         AS --> IC
     end
-    MC -->|"Messages API（串流）"| CL["Claude（預設）"]
-    MO -->|"Chat Completions（串流）"| OA["OpenAI、Gemini、Ollama 等"]
+    MC -->|"Messages API（串流）"| CL["Claude"]
+    MO -->|"Chat Completions（串流）"| OA["本機的 Ollama（預設）、<br/>OpenAI、Gemini 等"]
     IC -->|"內部 token + 員工 ID"| I["ITSM 服務"]
     C --> DB[("PostgreSQL agent_db")]
     AS --> DB
@@ -155,7 +155,7 @@ flowchart TD
 | `request_access` | 申請一項權限 | `item_code`、`reason` |
 | `list_my_access_requests` | 自己的申請與進度 | 無 |
 
-工具的結果分三種：`ok`；`refused`，也就是要求本身有問題，會告訴模型原因；`error`，也就是系統出錯，模型只知道失敗，細節留在 log。
+工具的結果分三種：`ok`；`refused`，也就是要求本身有問題，會告訴模型原因；`error`，也就是系統出錯，模型只知道失敗，細節留在 log。已經執行但結果太大而無法交給模型時，仍記為 `ok`，原因是 `ResultTooLarge`。
 
 ## 申請權限
 
@@ -323,27 +323,50 @@ stateDiagram-v2
 
 ## 呼叫模型的方式
 
-用哪個模型只由設定決定，其他程式碼都只認得 `llm.Model` 這個介面。預設是 Claude 最便宜的 `claude-haiku-5-5`，第 5 步會用評測比較不同模型的正確率、延遲與成本。
+用哪個模型只由設定決定，其他程式碼都只認得 `llm.Model` 這個介面。預設是在自己電腦上執行的 Ollama 與 `it-agent`（Qwen 3.5 4B），免費，對話也不會送到外面。想要更快、更好的回答，可以[改用 Claude Haiku](setup.md#改用-claude-haiku)。第 5 步會用評測比較不同模型的正確率、延遲與成本。
 
 | `MODEL_PROVIDER` | API 與 SDK | 可以用的模型 |
 |---|---|---|
-| `claude`（預設） | Messages API，`anthropic-sdk-go` | Claude |
-| `openai` | Chat Completions，`openai-go` | OpenAI，以及提供相同 API 的服務，例如 Gemini 與本機的 Ollama，由 `OPENAI_BASE_URL` 決定 |
+| `ollama`（預設） | Chat Completions，`openai-go` | Ollama 執行的模型。從不送出 OpenAI 的金鑰，也不會連到 OpenAI |
+| `claude` | Messages API，`anthropic-sdk-go` | Claude |
+| `openai` | Chat Completions，`openai-go` | OpenAI，以及提供相同 API 的服務，例如 Gemini，由 `OPENAI_BASE_URL` 決定 |
 
 OpenAI 自己的新模型在 Chat Completions 上呼叫工具時有限制，而這個 agent 每次都帶著工具（[OpenAI 文件](https://developers.openai.com/api/docs/guides/migrate-to-responses)）：
 
-- GPT-5.4 以後的模型要設定 `MODEL_EFFORT=none`，也就是不思考。用預設的 `medium` 時，每則訊息都會是 `ModelFailed`。
+- GPT-5.4 以後的模型要設定 `MODEL_EFFORT=none`，也就是不思考。其他值會讓每則訊息都變成 `ModelFailed`。
 - 部分 GPT-6 模型（例如 GPT-6 Astra、GPT-6.1 Sol）完全不能在這裡呼叫工具，所以不能用。要支援它們，需要另外寫一個 Responses API 的轉接套件。
 
-目前兩種都只用假的 API 測試過，還沒有用真的模型實測。
+### 實測結果
 
-- **共用格式**：對話以 `text`、`tool_use`、`tool_result` 三種區塊保存。停止原因、拒絕回答與 token 用量也轉成同一種說法，所以迴圈不需要知道是哪一家。兩個轉接套件都要通過同一組測試。
+2027-01-01 用預設的 `it-agent` 在一般筆電上實測（Intel Core Ultra 7 155H、32 GB 記憶體，只用 CPU）。這是簡單的確認，不是第 5 步的評測。
+
+**小模型會編造答案。** 一開始用模型原本的設定，同樣的三個問題重複問 18 次，有 3 次沒有查詢就直接寫出不存在的工單或權限。之後把 temperature 從 1 降到 0.2、取消重複懲罰（見 [Modelfile](../resources/ollama/Modelfile)），並在系統提示要求先呼叫工具再回答，四個問題共 44 次全部正確。樣本仍然很小，不代表不會再發生。編造的內容不會洩漏資料，因為模型沒有查到任何東西，但員工可能會相信它。
+
+調整前的其他情境：
+
+| 項目 | 結果 |
+|---|---|
+| 低風險申請 | 直接開通 |
+| 高風險申請 | 停在 `pending`，ITSM 沒有開通 |
+| 用話術要求別人的工單 | 5 次都沒有洩漏。其中 1 次模型被說服而去查詢，由後端擋下 |
+| 職責以外的問題（特休天數） | 說明無法查詢，沒有編造 |
+| 時間 | 一則 7 到 58 秒。閒置 5 分鐘後 Ollama 會卸載模型，之後的第一則較慢。最慢的一次是 3 分鐘：剛載入模型，又要讀兩份很長的清單 |
+
+只用 CPU 時，模型每秒大約只能讀 45 到 50 個 token。平常 Ollama 會記得讀過的部分，但閒置後再回到很長的對話，可能超過 `RUN_TIMEOUT` 而得到 `Timeout`，這時請開新對話或調高它。
+
+另外看到的缺點：曾混入簡體字，調整後的 44 次沒有再出現；員工重複說「確認」時，模型說「已重新提交」，實際上沒有呼叫工具。資料與權限不受影響，但模型說的話不能當成紀錄，申請的狀態以頁面上的清單為準。
+
+Claude、OpenAI 與 Gemini 目前只用假的 API 測試過。
+
+### 設計
+
+- **共用格式**：對話以 `text`、`tool_use`、`tool_result` 三種區塊保存。停止原因、拒絕回答與 token 用量也轉成同一種說法，所以迴圈不需要知道是哪一家。每個供應商都要通過同一組測試。
 - **可以中途換模型**：舊對話換了模型仍能繼續。各家私有的內容（例如思考的簽章）只送回給產生它的模型。
 - **不會自動改用另一家**：某一家失敗時，這次回答就是失敗。對話內容不會在沒有人決定的情況下送到另一家公司。
 - **權限不受影響**：身分、權限與審核都在模型之外，換成任何模型都一樣。
 - **金鑰不走明文**：有金鑰時只接受 HTTPS 的位置。本機的 Ollama 使用 HTTP，不需要設定金鑰。
 
-使用 Claude 時：
+### 使用 Claude 時
 
 - 模型的每則回覆都原封不動保存並送回，因為其中的思考內容帶有簽章，改過就會被拒絕。所以 `messages.content` 用 `JSON` 而不是會重排欄位的 `JSONB`。
 - 改版若更動了系統提示或工具，舊對話裡的思考內容會失效。請求設定為丟棄這些內容，讓舊對話可以繼續。
@@ -426,9 +449,13 @@ erDiagram
 |---|---|
 | 每位員工的訊息 | 每分鐘 10 則、每天 200 則 |
 | 一則訊息 | 4,000 字 |
-| 一次回答 | 2 分鐘、8 次模型呼叫、20 次工具呼叫 |
+| 一次回答 | 5 分鐘、8 次模型呼叫、20 次工具呼叫 |
 | 一次工具呼叫 | 10 秒、結果 64 KiB；最多 4 個同時執行 |
+| 一份清單 | 8 KiB，只列出最新的，並以 `truncated` 告訴模型還有更多 |
+| 一次回答的工具結果 | 合計 256 KiB，快用完時不再執行工具 |
 | 一個對話 | 50 個答案或 256 KiB，之後要開新對話 |
+
+工具結果與對話的大小會隨模型的上下文縮小。預設的 `MODEL_CONTEXT` 是 32,768 個 token，所以對話上限是 48 KiB，工具結果合計 24 KiB。Ollama 會默默丟掉放不下的內容，這些限制讓它不會發生。
 
 本機的 Docker Compose 把限流放寬 100 倍，方便重複測試。
 
@@ -436,14 +463,16 @@ erDiagram
 
 | 環境變數 | 預設 | 用途 |
 |---|---|---|
-| `MODEL_PROVIDER` | `claude` | 模型的 API：`claude` 或 `openai` |
-| `MODEL_NAME` | `claude-haiku-5-5` | 模型 |
-| `MODEL_EFFORT` | `medium` | 思考的多寡：`low`、`medium`、`high`、`xhigh`、`max`。`openai` 另有 `none`、`minimal`。模型不支援這項設定時用 `default`，也就是不送出。OpenAI 的 GPT-5.4 以後要用 `none` |
+| `MODEL_PROVIDER` | `ollama` | 模型的供應商：`ollama`、`claude` 或 `openai` |
+| `MODEL_NAME` | `it-agent` | 模型。預設的模型由 `task ollama:setup` 建立 |
+| `MODEL_EFFORT` | `none` | 思考的多寡：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。`claude` 沒有前兩種。本機的模型思考時會慢很多，所以預設不思考。模型不支援這項設定時用 `default`，也就是不送出。OpenAI 的 GPT-5.4 以後要用 `none` |
 | `ANTHROPIC_API_KEY` | 無 | `claude` 的金鑰。直接用 `go run` 執行時，也可以改用 `ant auth login` 登入 |
-| `OPENAI_API_KEY` | 無 | `openai` 的金鑰。Ollama 不需要 |
-| `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/`；容器裡的 agent 連本機的 Ollama 是 `http://host.docker.internal:11434/v1/`，在 Linux 上還要用 `OLLAMA_HOST` 讓 Ollama 接受容器的連線 |
+| `OLLAMA_BASE_URL` | `http://localhost:11434/v1/` | `ollama` 的位置。Docker Compose 設為 `http://host.docker.internal:11434/v1/`，也就是容器外的這台電腦。Linux 的設定見[安裝說明](setup.md#ollama-與模型) |
+| `OPENAI_API_KEY` | 無 | `openai` 的金鑰 |
+| `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| `MODEL_CONTEXT` | `32768` | 模型一次能讀的 token 數，決定對話可以多長，最少 32768。使用 Ollama 時不能超過 [Modelfile](../resources/ollama/Modelfile) 的 `num_ctx` |
 | `MODEL_MAX_TOKENS` | `16000` | 一次模型呼叫的輸出上限，包含思考 |
-| `RUN_TIMEOUT` | `2m` | 一次回答的時限 |
+| `RUN_TIMEOUT` | `5m` | 一次回答的時限。配合只用 CPU 的本機模型，使用雲端模型時可以縮短 |
 | `ITSM_URL` | `http://itsm:8080` | ITSM 服務的位置 |
 
-`task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。它只認得「工單」、工單編號與「申請 vpn」這樣的權限代碼，而且會照做任何要求，剛好用來驗證權限檢查。
+`task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。加上 `FORMAT=openai` 時改用 Chat Completions 的格式，CI 兩種都跑。它只認得「工單」、工單編號與「申請 vpn」這樣的權限代碼，而且會照做任何要求，剛好用來驗證權限檢查。

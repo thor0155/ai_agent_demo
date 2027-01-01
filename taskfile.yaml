@@ -33,6 +33,11 @@ tasks:
     cmds:
       - task --list
 
+  ollama:setup:
+    desc: Download the agent's default model and make it-agent from it (needs Ollama, https://ollama.com/download)
+    cmds:
+      - ollama create it-agent -f resources/ollama/Modelfile
+
   keys:generate:
     desc: Create development secrets in .secrets/ (the internal token, the JWT key pair); keeps existing files
     dir: "{{.BACKEND_DIR}}/pkg"

@@ -1,9 +1,10 @@
 // Package openai is the agent's model behind the Chat Completions API: OpenAI's
-// own, and that of the providers that offer the same, such as Gemini and
-// Ollama. OPENAI_BASE_URL says which.
+// own, that of the providers that offer the same, such as Gemini
+// (OPENAI_BASE_URL says which), and Ollama's (OLLAMA_BASE_URL).
 package openai
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -37,6 +38,14 @@ func New(cfg llm.Config, opts ...option.RequestOption) (*Model, error) {
 		opts = append([]option.RequestOption{option.WithBaseURL("https://api.openai.com/v1/")}, opts...)
 	}
 	return &Model{client: openai.NewClient(opts...), cfg: cfg}, nil
+}
+
+// NewOllama is a model that Ollama runs, on this machine unless
+// OLLAMA_BASE_URL says otherwise. It gets no credentials: what the
+// environment has of them is OpenAI's.
+func NewOllama(cfg llm.Config, opts ...option.RequestOption) (*Model, error) {
+	url := cmp.Or(os.Getenv("OLLAMA_BASE_URL"), "http://localhost:11434/v1/")
+	return New(cfg, append([]option.RequestOption{option.WithBaseURL(url), option.WithAPIKey("")}, opts...)...)
 }
 
 func (m *Model) Name() string { return m.cfg.Name }

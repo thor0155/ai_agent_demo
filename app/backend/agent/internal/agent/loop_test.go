@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,7 +19,7 @@ import (
 	"go.uber.org/zap"
 )
 
-var limits = Limits{ModelCalls: 4, ToolCalls: 5, ToolTimeout: 100 * time.Millisecond, ToolParallel: 3, ToolResult: 1000}
+var limits = Limits{ModelCalls: 4, ToolCalls: 5, ToolTimeout: 100 * time.Millisecond, ToolParallel: 3, ToolResult: 1000, ToolResults: 2000}
 
 type none struct{}
 
@@ -123,9 +125,91 @@ func TestToolProblemsAreToldToTheModel(t *testing.T) {
 		assert.NotContains(t, r.Content, "hunter2")
 	}
 	for id, want := range map[string][2]string{"1": {"error", "ToolFailed"}, "2": {"error", "ToolFailed"}, "3": {"error", "ToolFailed"},
-		"4": {"error", "ResultTooLarge"}, "5": {"refused", "UnknownTool"}} {
+		"4": {"ok", "ResultTooLarge"}, "5": {"refused", "UnknownTool"}} {
 		assert.Equal(t, want, [2]string{string(tr.records[id].Outcome), tr.records[id].Code}, id)
 	}
+}
+
+// Tool results together must leave the conversation in the model's context.
+func TestToolResultsTogether(t *testing.T) {
+	var ran atomic.Int32
+	text := func(name string, n int) tool.Tool {
+		return simple(name, func(context.Context) (any, error) { ran.Add(1); return strings.Repeat("x", n-2), nil })
+	}
+	tr := &trace{}
+	_, err := run(t, context.Background(), fake.New(
+		fake.Use(fake.Call("1", "long", `{}`), fake.Call("2", "medium", `{}`)), fake.Use(fake.Call("3", "long", `{}`)),
+		fake.Use(fake.Call("4", "short", `{}`)), fake.Say("done")), tr, text("long", 900), text("medium", 600), text("short", 100))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ok", "ok", "ok ResultTooLarge", "ok"}, outcomes(tr, "1", "2", "3", "4"), "a result that is not shown takes no room")
+
+	ran.Store(0)
+	tr = &trace{}
+	_, err = run(t, context.Background(), fake.New(
+		fake.Use(fake.Call("1", "long", `{}`)), fake.Use(fake.Call("2", "long", `{}`)), fake.Use(fake.Call("3", "writes", `{}`)),
+		fake.Say("done")), tr, text("long", 900), text("writes", 50))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ok", "ok", "refused TooManyToolCalls"}, outcomes(tr, "1", "2", "3"))
+	assert.EqualValues(t, 2, ran.Load(), "nothing is changed that the model may not read about")
+}
+
+// A call that runs next to others finds the room for its result kept free.
+func TestRoomIsKeptForParallelCalls(t *testing.T) {
+	started, filled := make(chan struct{}), make(chan struct{})
+	text := func(n int) string { return strings.Repeat("x", n-2) }
+	tr := &trace{}
+	_, err := run(t, context.Background(), fake.New(
+		fake.Use(fake.Call("1", "first", `{}`)), fake.Use(fake.Call("2", "fills", `{}`), fake.Call("3", "writes", `{}`)), fake.Say("done")), tr,
+		simple("first", func(context.Context) (any, error) { return text(1000), nil }),
+		simple("fills", func(context.Context) (any, error) { <-started; defer close(filled); return text(900), nil }),
+		simple("writes", func(context.Context) (any, error) {
+			close(started)
+			<-filled
+			time.Sleep(20 * time.Millisecond)
+			return text(200), nil
+		}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ok", "ok ResultTooLarge", "ok"}, outcomes(tr, "1", "2", "3"))
+}
+
+func TestGivingRoomBackNeverFails(t *testing.T) {
+	var room atomic.Int64
+	var failed atomic.Int32
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 200_000 {
+			take(&room, 1<<40) // never that much
+		}
+	})
+	wg.Go(func() {
+		for range 200_000 {
+			if !take(&room, -1) {
+				failed.Add(1)
+			}
+		}
+	})
+	wg.Wait()
+	assert.Zero(t, failed.Load())
+	assert.EqualValues(t, 200_000, room.Load())
+}
+
+func outcomes(tr *trace, ids ...string) []string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, strings.TrimSpace(string(tr.records[id].Outcome)+" "+tr.records[id].Code))
+	}
+	return out
+}
+
+func TestLimitsFor(t *testing.T) {
+	small, err := LimitsFor(32768)
+	require.NoError(t, err)
+	assert.Equal(t, []int{48 << 10, 24 << 10, 24 << 10}, []int{small.History, small.ToolResults, small.ToolResult})
+	large, err := LimitsFor(1_000_000)
+	require.NoError(t, err)
+	assert.Equal(t, DefaultLimits, large)
+	_, err = LimitsFor(4096)
+	assert.Error(t, err)
 }
 
 func TestLimits(t *testing.T) {

@@ -27,13 +27,17 @@ tasks:
       - docker compose --profile backend up -d
 
   up:fake:
-    desc: "backend:up with a scripted stand-in for the model API: no API key, no cost"
+    desc: "backend:up with a scripted stand-in for the model API: no API key, no cost (FORMAT=openai for that API instead of claude's)"
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     deps: [":keys:generate"]
     cmds:
       - docker compose --profile fakemodel build
       # set here, not under env: a real key or another model in .env must not win
-      - MODEL_PROVIDER=claude MODEL_EFFORT=default ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake docker compose --profile backend --profile fakemodel up -d
+      - >-
+        MODEL_PROVIDER={{.FORMAT | default "claude"}} MODEL_EFFORT=default
+        ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake
+        OPENAI_BASE_URL=http://fakemodel:8080/v1/ OPENAI_API_KEY=
+        docker compose --profile backend --profile fakemodel up -d
 
   wire:
     desc: Generate wire code for every service
