@@ -147,10 +147,16 @@ type Config struct {
 
 const EffortDefault = "default"
 
+// maxName is what the column runs.model holds.
+const maxName = 64
+
 // Validate checks the config against the efforts that the provider knows.
 func (c Config) Validate(efforts ...string) error {
 	if c.Name == "" || c.MaxTokens <= 0 {
 		return errors.New("the model needs a name and a positive maxTokens")
+	}
+	if len(c.Name) > maxName {
+		return errors.Newf("the model's name %q is longer than %d characters", c.Name, maxName)
 	}
 	if c.Effort != EffortDefault && !slices.Contains(efforts, c.Effort) {
 		return errors.Newf("unknown model effort %q; %s knows %v and %s", c.Effort, c.Provider, efforts, EffortDefault)
