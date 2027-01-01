@@ -279,3 +279,41 @@ test('signing out with an expired sign-in keeps nothing', async () => {
   assert.equal(p.store.has('session'), false);
   assert.equal(p.store.has('draft'), false);
 });
+
+const passage = { id: 7, document: 'VPN', section: '時間', text: '12 <b>小時</b>' };
+
+test('an answer shows its sources, with their text', async () => {
+  const p = await open(done({ status: 'completed', answer: '12 小時 [1]', looked_up: true, sources: [{ ...passage, number: 1 }] }));
+  await p.send('hi');
+  await p.idle();
+  assert.ok(p.shows('出處[1] VPN：時間12 <b>小時</b>'), 'as text');
+});
+
+test('passages that the answer does not name are not called its sources', async () => {
+  const p = await open(done({ status: 'completed', answer: '12 小時', looked_up: true, sources: [passage] }));
+  await p.send('hi');
+  await p.idle();
+  assert.ok(p.shows('AI 沒有標明') && p.shows('VPN：時間') && !p.shows('出處'));
+});
+
+test('an answer without anything behind it says so', async () => {
+  const p = await open(done({ status: 'completed', answer: 'a', looked_up: true, sources: [] }),
+    done({ status: 'completed', answer: 'b', looked_up: false }), done({ status: 'completed', answer: 'c', looked_up: true }));
+  const note = 'AI 沒有查詢資料就回答了';
+  for (const [found, looked] of [[true, false], [false, true], [false, false]]) {
+    p.$('turns').replaceChildren();
+    await p.send('hi');
+    await p.idle();
+    assert.equal(p.shows('文件裡沒有找到相關的內容'), found);
+    assert.equal(p.shows(note), looked);
+  }
+});
+
+test('past answers keep their sources', async () => {
+  const history = [{ id: 1, idempotency_key: 'k', text: 'q', status: 'completed', answer: 'a [1]', looked_up: true, sources: [{ ...passage, number: 1 }] }];
+  const p = await open({ history }, answered);
+  await p.send('hi'); // makes the conversation
+  await p.idle();
+  p.$('earlier').fire('click');
+  await p.until('no sources', () => p.shows('[1] VPN：時間'));
+});

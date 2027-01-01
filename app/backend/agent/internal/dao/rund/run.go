@@ -99,7 +99,8 @@ func (*runDao) Create(db *gorm.DB, r *entity.Run) error { return errors.WithStac
 
 func (*runDao) Finish(db *gorm.DB, r *entity.Run) (bool, error) {
 	res := db.Model(r).Where("status = ?", entity.RunRunning).
-		Select("status", "error_code", "model_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "finished_at").
+		Select("status", "error_code", "model_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+			"sources", "looked_up", "finished_at").
 		Updates(r)
 	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }

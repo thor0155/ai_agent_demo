@@ -30,6 +30,23 @@ type Run struct {
 	Status    string `json:"status"`
 	ErrorCode string `json:"error_code,omitempty"`
 	Answer    string `json:"answer,omitempty"`
+	// Sources are the passages of documents behind the answer. Empty: none was
+	// found; missing: documents have no part in it.
+	Sources []Source `json:"sources,omitzero"`
+	// LookedUp is false when no tool has answered: then the model wrote the
+	// answer from the conversation alone, or made it up.
+	LookedUp bool `json:"looked_up"`
+}
+
+// Source is a passage as it was when the answer was given. Number is how the
+// answer refers to it, such as [1]; without one the passage was found, but the
+// answer does not say that it uses it.
+type Source struct {
+	ID       uint64 `json:"id"`
+	Number   int    `json:"number,omitempty"`
+	Document string `json:"document"`
+	Section  string `json:"section"`
+	Text     string `json:"text"`
 }
 
 // Message is what the employee wrote, with the run that answered it. The key
@@ -85,9 +102,9 @@ type QuotedMessage struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Passage is a section of an IT document, as a source of an answer.
+// Passage is a section of an IT document, as the model gets it.
 type Passage struct {
-	ID       uint64 `json:"id"`
+	ID       uint64 `json:"-"`
 	Document string `json:"document"`
 	Section  string `json:"section"`
 	Text     string `json:"text"`

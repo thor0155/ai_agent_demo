@@ -19,6 +19,7 @@ import (
 	"aiagentdemo/agent/internal/model"
 	"aiagentdemo/agent/internal/model/entity"
 	"aiagentdemo/agent/internal/tool"
+	"aiagentdemo/agent/internal/tool/doctool"
 	"aiagentdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
@@ -94,12 +95,19 @@ func (s *Service) Send(ctx context.Context, accountID, conversationID uint64, ke
 	onEvent(agent.Event{Type: agent.EventStart})
 	runCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
+	record := s.record(run.ID, account.ID)
 	res, runErr := s.loop.Run(runCtx, agent.Input{
-		Caller:     tool.Caller{AccountID: account.ID, ItsmUserID: account.ItsmUserID, RunID: run.ID},
-		Messages:   messages,
-		OnEvent:    onEvent,
-		OnToolCall: s.record(run.ID, account.ID),
+		Caller:   tool.Caller{AccountID: account.ID, ItsmUserID: account.ItsmUserID, RunID: run.ID},
+		Messages: messages,
+		OnEvent:  onEvent,
+		OnToolCall: func(ctx context.Context, r agent.ToolRecord) error {
+			run.LookedUp = run.LookedUp || r.Outcome != agent.OutcomeError
+			return record(ctx, r)
+		},
 	})
+	if runErr == nil {
+		runErr = addSources(run, messages, res.Messages)
+	}
 	if runErr != nil {
 		run.Status, run.ErrorCode = outcome(ctx, runErr)
 		if run.Status == entity.RunFailed {
@@ -328,15 +336,39 @@ func rows(runID uint64, at time.Time, messages []llm.Message) []*entity.Message 
 	return out
 }
 
+// addSources keeps with the run what its answer rests on.
+func addSources(run *entity.Run, earlier, added []llm.Message) error {
+	answer, err := llm.Text(added[len(added)-1])
+	if err != nil {
+		return err
+	}
+	sources, err := doctool.Sources(earlier, added, answer)
+	if err != nil || sources == nil {
+		return err
+	}
+	b, err := json.Marshal(sources)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	text := string(b)
+	run.Sources = &text
+	return nil
+}
+
 // view shows the run; only a completed one has an answer.
 func view(run *entity.Run, messages []llm.Message) (*model.Run, error) {
-	v := &model.Run{ID: run.ID, Status: run.Status, ErrorCode: run.ErrorCode}
+	v := &model.Run{ID: run.ID, Status: run.Status, ErrorCode: run.ErrorCode, LookedUp: run.LookedUp}
 	if run.Status == entity.RunCompleted && len(messages) > 0 {
 		answer, err := llm.Text(messages[len(messages)-1])
 		if err != nil {
 			return nil, err
 		}
-		v.Answer = answer
+		if run.Sources != nil {
+			if err := json.Unmarshal([]byte(*run.Sources), &v.Sources); err != nil {
+				return nil, errors.WithStack(err)
+			}
+		}
+		v.Answer = doctool.Number(answer, v.Sources)
 	}
 	return v, nil
 }

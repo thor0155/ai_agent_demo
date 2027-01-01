@@ -9,6 +9,7 @@ const TOOLS = {
   list_my_access: '查詢已有的權限',
   request_access: '提出權限申請',
   list_my_access_requests: '查詢申請進度',
+  search_docs: '搜尋 IT 文件',
 };
 const OUTCOMES = { ok: '完成', refused: '未通過檢查', error: '失敗' };
 
@@ -21,14 +22,29 @@ const unsettled = new Map();
 
 // ---- One message with its answer ----
 
+// basis shows what an answer rests on, as the backend has checked it: what the
+// model says about that is no proof.
+function basis({ sources, looked_up: lookedUp }) {
+  if (sources?.length) {
+    return [
+      el('p', '', sources[0].number ? '出處' : '查到的文件（AI 沒有標明答案用到哪一段）'),
+      ...sources.map((s) => el('details', '',
+        el('summary', '', `${s.number ? `[${s.number}] ` : ''}${s.document}：${s.section}`), el('p', 'text', s.text))),
+    ];
+  }
+  if (sources) return [el('p', '', '文件裡沒有找到相關的內容。')];
+  return lookedUp ? [] : [el('p', '', 'AI 沒有查詢資料就回答了，內容請自行確認。')];
+}
+
 class Turn {
   constructor(text) {
     this.text = text;
     this.tools = el('div', 'tools');
     this.answer = el('div', 'text');
+    this.sources = el('div', 'sources');
     this.end = el('div', 'error');
     this.end.hidden = true;
-    this.node = el('article', 'turn', el('div', 'mine text', text), this.tools, this.answer, this.end);
+    this.node = el('article', 'turn', el('div', 'mine text', text), this.tools, this.answer, this.sources, this.end);
   }
 
   // reset forgets what an attempt showed: the next one starts again.
@@ -36,6 +52,7 @@ class Turn {
     this.calls = new Map();
     this.tools.replaceChildren();
     this.answer.textContent = '';
+    this.sources.replaceChildren();
     this.wait('思考中…');
   }
 
@@ -70,6 +87,7 @@ class Turn {
     this.wait('');
     if (run.status === 'completed') {
       this.answer.textContent = run.answer ?? '';
+      this.sources.replaceChildren(...basis(run));
       return;
     }
     this.end.hidden = false;

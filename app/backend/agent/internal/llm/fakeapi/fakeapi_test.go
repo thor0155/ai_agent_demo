@@ -35,6 +35,7 @@ func TestBothFormats(t *testing.T) {
 				"我的工單":           {Name: "list_my_tickets", Input: []byte(`{}`)},
 				"工單 IT-1009 的內容": {Name: "get_ticket", Input: []byte(`{"ticket_no":"IT-1009"}`)},
 				"申請 vpn 權限":      {Name: "request_access", Input: []byte(`{"item_code":"vpn","reason":"申請 vpn 權限"}`)},
+				"文件：密碼規則":        {Name: "search_docs", Input: []byte(`{"question":"文件：密碼規則"}`)},
 			} {
 				user, err := llm.UserText(question)
 				require.NoError(t, err)

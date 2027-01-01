@@ -14,14 +14,14 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Answers from documents are in progress: the search works, and the chat does not use it yet. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, ask questions that the IT documents answer, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come the evaluation and the deployment. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
 | 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice; chat page and approval page | ✅ |
-| 4 | Answers from documents, with their sources | 🚧 search done |
+| 4 | Answers from documents, with their sources | ✅ |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
 
 ✅ done · 🚧 in progress · 📋 planned
@@ -45,7 +45,7 @@ Each service has its own database and account. The agent reaches IT data only th
 How each service works, with flow charts. Each document is also in [Traditional Chinese](docs/agent.zh-TW.md) (`.zh-TW.md`):
 
 - [Setup](docs/setup.md): what to install, where it comes from, Ollama, and how to change to Claude Haiku
-- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the document search, the web pages, tables, limits
+- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the document search, sources, the web pages, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 - [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
 
@@ -66,7 +66,7 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 | The backend checks permissions, never the model | The user comes from the sign-in, not from the model's tool arguments, and ITSM filters by that user again. Tests let a scripted model do what an attacker wants, and check that no other user's data comes back |
 | High-risk actions wait for a person | The risk level comes from ITSM, never from the model, and there is no tool that approves. A high-risk request is stored as pending and does not reach ITSM until the requester's manager, and nobody else, approves it. ITSM refuses a high-risk request without the approval of the requester's manager |
 | No action runs twice | Every write carries an `Idempotency-Key`: the same request again returns the first result, and a different request with the same key is refused (409). An approved request keeps its key while it is tried again, also after a crash. Unique constraints allow one open request per person and item, and give an item once |
-| Answers name their sources | When the documents do not hold the answer, the agent says it does not know |
+| Answers name their sources | The backend lists only passages that the search has really returned, with their text; a source that the model makes up is removed. Without a match the agent says it does not know, and an answer that rests on no lookup [says so](docs/agent.md#answers-with-sources) |
 
 ## Prerequisites
 
@@ -91,7 +91,7 @@ curl localhost:8092/readyz    # agent
 
 Then open http://localhost:8092 and sign in as `brian.tseng@example.com` with the password `demo-password-1`. To approve the requests, open http://localhost:8092/approvals in another tab as the manager, `susan.chang@example.com`: each tab has its own sign-in.
 
-Without a model, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
+Without a model, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, 「文件」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
 
 A database volume from an older version lacks the agent's database or its vector extension: run `task docker:infra docker:postgres:init` once first.
 

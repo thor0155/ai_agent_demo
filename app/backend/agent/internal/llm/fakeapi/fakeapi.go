@@ -51,13 +51,16 @@ func (t turn) answer() reply {
 	if no := ticketNo.FindString(t.question); no != "" {
 		return call("get_ticket", map[string]string{"ticket_no": no})
 	}
+	if strings.Contains(t.question, "文件") {
+		return call("search_docs", map[string]string{"question": t.question})
+	}
 	if strings.Contains(t.question, "工單") {
 		return call("list_my_tickets", map[string]string{})
 	}
 	if len(t.results) > 0 {
 		return reply{text: "結果：" + strings.Join(t.results, "\n")}
 	}
-	return reply{text: "我只聽得懂「工單」、工單編號和「申請 vpn」這樣的權限代碼。"}
+	return reply{text: "我只聽得懂「工單」、「文件」、工單編號和「申請 vpn」這樣的權限代碼。"}
 }
 
 type object = map[string]any

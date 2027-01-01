@@ -69,6 +69,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .turn { display: grid; gap: .6rem; margin-bottom: 1.5rem; }
 .mine { justify-self: end; max-width: 85%; background: var(--mine); border-radius: 10px; padding: .5rem .85rem; }
 .tools { display: grid; gap: .2rem; color: var(--muted); font-size: .875rem; }
+.sources { display: grid; gap: .25rem; color: var(--muted); font-size: .875rem; }
+.sources:empty { display: none; }
+.sources summary { cursor: pointer; }
+.sources details .text { border-left: 3px solid var(--line); margin: .25rem 0 .5rem; padding-left: .75rem; }
 .turn .error { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 #composer { display: grid; gap: .5rem; padding: .75rem 1rem; border-top: 1px solid var(--line); background: var(--panel); }
 #composer > :not(.sr-only) { width: 100%; max-width: 46rem; margin-inline: auto; }

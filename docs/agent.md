@@ -6,7 +6,7 @@ The agent is the backend that employees talk to. It checks who they are, hands t
 
 The design rests on one rule: **the model can only ask; the backend decides what is done**. A model that has been fooled still cannot reach another employee's data.
 
-Today it looks up data and requests access. Employees use the chat page, managers the approval page. Answers from documents (phase 4) are in progress: the [search](#document-search) is done and not yet connected to the chat.
+It looks up data, requests access, and answers questions from the IT documents with their sources. Employees use the chat page, managers the approval page.
 
 - [Parts](#parts)
 - [Signing in](#signing-in)
@@ -15,6 +15,7 @@ Today it looks up data and requests access. Employees use the chat page, manager
 - [Requesting access](#requesting-access)
 - [The manager's approval](#the-managers-approval)
 - [Document search](#document-search)
+- [Answers with sources](#answers-with-sources)
 - [Web pages](#web-pages)
 - [How permissions are enforced](#how-permissions-are-enforced)
 - [SSE events](#sse-events)
@@ -43,7 +44,8 @@ flowchart TB
         AT --> AS["service/access<br/>risk, approver, execution, retries"]
         T --> IC["internal/client/itsm"]
         AS --> IC
-        DS["service/docs<br/>searches documents, computes vectors"] --> EM["internal/embed<br/>text to vectors"]
+        L --> DT["internal/tool/doctool<br/>searches documents, checks sources"]
+        DT --> DS["service/docs<br/>searches documents, computes vectors"] --> EM["internal/embed<br/>text to vectors"]
         DS --> IC
     end
     EM -->|"Embeddings API"| OL["Ollama on this machine"]
@@ -66,7 +68,7 @@ flowchart TB
 | `internal/embed` | Turns text into vectors with an embedding model in Ollama | Answer questions |
 | `internal/agent` | Asks the model, runs the tools, asks again, until there is an answer or a limit is reached | Know which model it is or what a tool does |
 | `internal/llm` | The interface to models and the shared format of conversations. One adapter for each API: `claude`, `openai`; `provider` picks one by the settings; `fake` follows a script, for tests | Run tools, check permissions |
-| `internal/tool` | The interface of tools and the check of their input; `itsmtool` has the lookups in ITSM, `accesstool` the requests for access | Decide who the employee is |
+| `internal/tool` | The interface of tools and the check of their input; `itsmtool` has the lookups in ITSM, `accesstool` the requests for access, `doctool` the document search and the check of sources | Decide who the employee is |
 
 The loop is written by hand, without an agent framework, so that every step can have its checks, limits and records.
 
@@ -163,6 +165,7 @@ Tools run only after `tool_use`. When the output was cut off or refused, the too
 | `list_my_access` | Their own access in ITSM | Nothing |
 | `request_access` | Request access | `item_code`, `reason` |
 | `list_my_access_requests` | Their own requests and how far they are | Nothing |
+| `search_docs` | Passages of the IT documents that they may read | `question` |
 
 A tool ends in one of three ways. `ok`. `refused`: something is wrong with what was asked, and the model is told why. `error`: the system failed; the model learns only that, and the details stay in the log. A tool that ran but whose result is too large for the model is still `ok`, with the reason `ResultTooLarge`.
 
@@ -288,13 +291,35 @@ The question that missed is 「在家要怎麼連回公司的內部系統？」 
 
 The threshold of 0.52 was picked with these same questions, and the margin is thin: unrelated questions reach 0.513 at most, and the right sections 0.544 at least. New questions may do worse. The threshold leans to the low side, because the model may still notice one unrelated section too many, while nothing makes up for a missing right one. Every embedding model needs its own threshold: measure again after a change.
 
+## Answers with sources
+
+The model gets every passage with a mark such as `[D7]` and has to put the mark behind each sentence that uses the passage. What the model writes is only a claim, so the backend checks it when the answer is complete. Until then the page shows the text as it arrives, with the marks as the model writes them; then the checked answer takes its place:
+
+```mermaid
+flowchart TD
+    A(["The model's answer"]) --> M{"Does it name a passage that<br/>search_docs has returned<br/>in this conversation?"}
+    M -->|yes| S["These are its sources, numbered [1], [2]...<br/>every other mark is removed"]
+    M -->|no| F{"Did this answer search<br/>the documents?"}
+    F -->|"yes, and found passages"| U["List what was found, and say that<br/>the AI did not name what it used"]
+    F -->|"yes, and found nothing"| N["Say that nothing was found"]
+    F -->|no| T{"Did any tool answer?"}
+    T -->|yes| O["Nothing to add"]
+    T -->|no| W["Warn that the AI<br/>looked nothing up"]
+```
+
+- **A made-up source is never listed**: in the first tests the small model once answered without searching and copied the mark from the example in its instructions. Only passages that the tool has returned count, and text in a ticket that looks like a passage does not.
+- **The page shows the original text** under each source, so that the employee can compare. A copy is stored with the answer, so an old answer still shows the text that it was based on after the document has changed.
+- **An answer without any lookup says so**: this also covers a model that makes up tickets, which the small model [has done](#measured-results). Greetings get the same note.
+
+**What this does not guarantee**: the source exists and was found, but not that the model has read it correctly. The evaluation in phase 5 will measure that.
+
 ## Web pages
 
 Both pages are plain HTML, CSS and JavaScript, embedded in the binary with `go:embed`. They need no npm and no deployment of their own. They use only the public API and have no special rights. Their text is in Traditional Chinese.
 
 | Page | What is on it |
 |---|---|
-| Chat page `/` | Sign-in, the streamed answer with the progress of tools, stop, past conversations, my requests |
+| Chat page `/` | Sign-in, the streamed answer with the progress of tools and its sources, stop, past conversations, my requests |
 | Approval page `/approvals` | Waiting and past requests, the AI's reason next to the employee's own words, approve or reject with a comment |
 
 ```mermaid
@@ -345,10 +370,10 @@ In the tests a scripted model plays the one that has been fooled and asks for ot
 | `text` | `{"text"}` | Another piece of text |
 | `tool_start` | `{"id","tool"}` | A tool starts |
 | `tool_end` | `{"id","tool","outcome"}` | A tool has ended: `ok`, `refused` or `error` |
-| `done` | `{"id","status","error_code","answer"}` | The last event; `answer` is the complete answer |
+| `done` | `{"id","status","error_code","answer","sources","looked_up"}` | The last event; `answer` is the complete answer, and the last two say [what it rests on](#answers-with-sources) |
 | `error` | `{"code"}` | The result could not be saved; send the same key again to learn the state |
 
-`text` also holds what the model says before a lookup, such as "let me check", while `answer` has only the final answer. After `done` a page should show `answer`.
+`text` also holds what the model says before a lookup, such as "let me check", and marks of sources that nobody has checked yet, while `answer` has only the final answer. After `done` a page should show `answer`.
 
 While the model thinks, a comment line is sent every 10 seconds so that no proxy closes the connection. Errors before the answer begins (401, 404, 409, 429 and others) are ordinary JSON responses.
 
@@ -416,6 +441,16 @@ On a CPU the model reads only about 45 to 50 tokens a second. Ollama usually rem
 
 Other weaknesses seen: Simplified Chinese characters got into some answers, though not in the 44 after the change. When an employee said "confirm" repeatedly, the model said that it had sent the request again without calling a tool. Data and permissions are not affected, but what the model says is not a record: the list on the page shows the real state of requests.
 
+**Answers from documents**, measured on 2027-01-02 with ten questions, three times each:
+
+| What | Result |
+|---|---|
+| Right answer, or says that it does not know | 28 of 30 |
+| Names the right passage, when the documents hold the answer | 17 of 18; the other time the page listed what was found |
+| Time | 29 seconds on average, from 5 to 84 |
+
+Both wrong answers were to "How many computers can use the VPN at once?", which the documents do not say: the model answered with how long a connection may last, and named the passage for it. The source was real but did not answer the question, which is why the page shows the original text. Questions about tickets and access were asked 15 times again with the new prompt, and all were right.
+
 Claude, OpenAI and Gemini have been tested against stand-in APIs only.
 
 ### Design
@@ -466,6 +501,8 @@ erDiagram
         varchar error_code
         varchar model
         bigint input_tokens "also output and cache tokens"
+        json sources "empty without a document search"
+        boolean looked_up
         varchar idempotency_key "unique in each conversation"
         timestamptz deadline_at
     }
@@ -554,4 +591,4 @@ The local Docker Compose stack raises the rate limits 100 times, for repeated te
 | `DOC_MIN_SIMILARITY` | `0.52` | How alike a section must be to count as found, from 0 to 1. Measure again for another embedding model |
 | `ITSM_URL` | `http://itsm:8080` | Where the ITSM service is |
 
-`task backend:up:fake` starts the whole stack with a stand-in for the model API that follows fixed rules. It needs no key and costs nothing; CI runs its end-to-end tests this way. With `FORMAT=openai` it speaks Chat Completions, and CI runs both. It understands only 「工單」 (tickets), ticket numbers and 「申請 vpn」 (request vpn) with the code of an access item. It does whatever it is told, which is just right for testing the permission checks. Its vectors only compare shared characters and know nothing of meaning.
+`task backend:up:fake` starts the whole stack with a stand-in for the model API that follows fixed rules. It needs no key and costs nothing; CI runs its end-to-end tests this way. With `FORMAT=openai` it speaks Chat Completions, and CI runs both. It understands only 「工單」 (tickets), 「文件」 (documents), ticket numbers and 「申請 vpn」 (request vpn) with the code of an access item. It does whatever it is told, which is just right for testing the permission checks. Its vectors only compare shared characters and know nothing of meaning.
