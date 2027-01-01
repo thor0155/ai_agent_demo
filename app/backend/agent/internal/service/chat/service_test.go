@@ -320,7 +320,7 @@ func TestAFullConversation(t *testing.T) {
 }
 
 func TestALongConversationIsFull(t *testing.T) {
-	f := setup(t, fake.New(fake.Say(strings.Repeat("x", maxHistory))), time.Minute)
+	f := setup(t, fake.New(fake.Say(strings.Repeat("x", agent.DefaultLimits.History))), time.Minute)
 	c := f.conversation(irene)
 	_, err := f.Send(ctx, irene, c, "a", "hi", ignore)
 	require.NoError(t, err)

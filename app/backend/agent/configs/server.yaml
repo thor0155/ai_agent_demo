@@ -62,6 +62,7 @@ agent:
     name: ${MODEL_NAME:it-agent} # made by task ollama:setup
     effort: ${MODEL_EFFORT:none} # none / low / medium / high / xhigh / max; default = the model's own
     maxTokens: ${MODEL_MAX_TOKENS:16000} # of one model call, thinking included
+    context: ${MODEL_CONTEXT:32768} # what the model reads at once, in tokens; bounds a conversation
   itsm:
     url: ${ITSM_URL:http://itsm:8080}
     internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}

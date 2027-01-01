@@ -143,6 +143,8 @@ type Config struct {
 	Effort string `mapstructure:"effort"`
 	// MaxTokens bounds the output of one call, thinking included.
 	MaxTokens int64 `mapstructure:"maxTokens"`
+	// Context is how many tokens the model can read at once.
+	Context int `mapstructure:"context"`
 }
 
 const EffortDefault = "default"

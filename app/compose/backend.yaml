@@ -102,6 +102,7 @@ services:
       MODEL_PROVIDER: ${MODEL_PROVIDER:-ollama}
       MODEL_NAME: ${MODEL_NAME:-it-agent}
       MODEL_EFFORT: ${MODEL_EFFORT:-none}
+      MODEL_CONTEXT: ${MODEL_CONTEXT:-32768}
     extra_hosts: ["host.docker.internal:host-gateway"] # Ollama on the host; Docker Desktop has it, Linux does not
     volumes: ["../.secrets:/secrets:ro"]
     ports: ["127.0.0.1:8092:8080"]

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ import (
 	"go.uber.org/zap"
 )
 
-var limits = Limits{ModelCalls: 4, ToolCalls: 5, ToolTimeout: 100 * time.Millisecond, ToolParallel: 3, ToolResult: 1000}
+var limits = Limits{ModelCalls: 4, ToolCalls: 5, ToolTimeout: 100 * time.Millisecond, ToolParallel: 3, ToolResult: 1000, ToolResults: 2000}
 
 type none struct{}
 
@@ -126,6 +127,32 @@ func TestToolProblemsAreToldToTheModel(t *testing.T) {
 		"4": {"error", "ResultTooLarge"}, "5": {"refused", "UnknownTool"}} {
 		assert.Equal(t, want, [2]string{string(tr.records[id].Outcome), tr.records[id].Code}, id)
 	}
+}
+
+// Tool results together must leave the conversation in the model's context.
+func TestToolResultsTogether(t *testing.T) {
+	var ran atomic.Int32
+	long := simple("long", func(context.Context) (any, error) { ran.Add(1); return strings.Repeat("x", 900), nil })
+	tr := &trace{}
+	_, err := run(t, context.Background(), fake.New(
+		fake.Use(fake.Call("1", "long", `{}`), fake.Call("2", "long", `{}`)), fake.Use(fake.Call("3", "long", `{}`)),
+		fake.Use(fake.Call("4", "long", `{}`)), fake.Say("done")), tr, long)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeOK, tr.records["2"].Outcome)
+	assert.Equal(t, "ResultTooLarge", tr.records["3"].Code)
+	assert.Equal(t, "TooManyToolCalls", tr.records["4"].Code)
+	assert.EqualValues(t, 3, ran.Load(), "nothing runs that the model could not read")
+}
+
+func TestLimitsFor(t *testing.T) {
+	small, err := LimitsFor(32768)
+	require.NoError(t, err)
+	assert.Equal(t, []int{48 << 10, 24 << 10, 24 << 10}, []int{small.History, small.ToolResults, small.ToolResult})
+	large, err := LimitsFor(1_000_000)
+	require.NoError(t, err)
+	assert.Equal(t, DefaultLimits, large)
+	_, err = LimitsFor(4096)
+	assert.Error(t, err)
 }
 
 func TestLimits(t *testing.T) {

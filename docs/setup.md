@@ -51,7 +51,7 @@ ollama --version
 
 4. 啟動服務時 Ollama 必須正在執行。Windows 會在登入時自動啟動它，圖示在右下角的系統列。
 
-不直接使用 `qwen3.5:4b`，是因為 Ollama 在多數電腦上預設只給 4,096 個 token 的上下文，超過的部分會被捨棄，而且沒有任何錯誤訊息。`it-agent` 把它固定為 16,384。
+不直接使用 `qwen3.5:4b`，是因為 Ollama 在多數電腦上預設只給 4,096 個 token 的上下文，超過的部分會被捨棄，而且沒有任何錯誤訊息。`it-agent` 把它固定為 32,768，agent 也依這個數字（`MODEL_CONTEXT`）限制對話長度：對話太長時會請員工開新對話，不會默默忘記前文。
 
 | 項目 | 出處 | 授權 |
 |---|---|---|
@@ -66,13 +66,14 @@ ollama --version
 不需要安裝任何東西。費用由 Anthropic 依用量計算。
 
 1. 在 https://platform.claude.com/settings/keys 建立 API key。
-2. 在 `.env` 中，把 Ollama 的三行 `MODEL_...` 加上註解，取消 Claude Haiku 那幾行的註解，並填入 key。
+2. 在 `.env` 中，把 Ollama 的四行 `MODEL_...` 加上註解，取消 Claude Haiku 那幾行的註解，並填入 key。
 3. 重新啟動服務：`task backend:up`。
 
 ```bash
 MODEL_PROVIDER=claude
 MODEL_NAME=claude-haiku-5-5
 MODEL_EFFORT=medium
+MODEL_CONTEXT=200000
 ANTHROPIC_API_KEY=你的 key
 ```
 

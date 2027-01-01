@@ -1,6 +1,6 @@
 // Package openai is the agent's model behind the Chat Completions API: OpenAI's
-// own, and that of the providers that offer the same, such as Gemini and
-// Ollama. OPENAI_BASE_URL says which.
+// own, that of the providers that offer the same, such as Gemini
+// (OPENAI_BASE_URL says which), and Ollama's (OLLAMA_BASE_URL).
 package openai
 
 import (
