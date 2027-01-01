@@ -26,10 +26,12 @@ import (
 )
 
 // Messages through the whole stack: the HTTP API, the model, the tools and
-// ITSM. It runs with E2E_MODEL=1 only, since a stack that is not on the
-// scripted model (task backend:up:fake) sends them to Claude, which is billed.
+// ITSM. It runs with E2E_MODEL only: claude or openai, the format that the
+// scripted model speaks (task backend:up:fake). With another model the
+// answers vary, and may be billed.
 func TestMessages(t *testing.T) {
-	if os.Getenv("E2E_MODEL") == "" {
+	format := os.Getenv("E2E_MODEL")
+	if format == "" {
 		t.Skip("E2E_MODEL is not set")
 	}
 	ctx := context.Background()
@@ -84,6 +86,7 @@ func TestMessages(t *testing.T) {
 	first, tools := send(key+"-1", "列出我所有的工單，每一張都附上工單編號")
 	assert.Positive(t, tools)
 	assert.Contains(t, first.Answer, mine[0].TicketNo)
+	assert.Contains(t, first.Answer, "（假模型，"+format+" 格式）", "the stack is on another model")
 	again, tools := send(key+"-1", "列出我所有的工單，每一張都附上工單編號")
 	assert.Equal(t, first, again)
 	assert.Zero(t, tools, "the first answer, without a new run")

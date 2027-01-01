@@ -1,0 +1,5 @@
+# The agent's default model: task ollama:setup makes it, as it-agent.
+FROM qwen3.5:4b
+# Ollama's default on most machines is 4096 tokens, and it drops what does not
+# fit without a word: the instructions, the tools or the conversation.
+PARAMETER num_ctx 16384
