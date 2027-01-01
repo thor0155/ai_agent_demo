@@ -1,54 +1,15 @@
 // Tests when chat.js keeps a message's Idempotency-Key and when it takes a
-// new one: a wrong choice answers a message twice. Also who gets a draft. The page runs on a small
-// stand-in for the browser, so no packages are needed: node --test.
-// This folder is next to static/, not in it: everything in there is served.
+// new one: a wrong choice answers a message twice. Also who gets a draft.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { browser, json, realTimeout, refused } from './browser.mjs';
 
-class Element {
-  constructor() {
-    this.children = [];
-    this.listeners = {};
-    this.dataset = {};
-    this.value = '';
-    this.scrollTop = this.scrollHeight = this.clientHeight = 0;
-  }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n instanceof Element) n.parent = this;
-      this.children.push(n);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
-  get childElementCount() { return this.children.length; }
-  get textContent() { return this.children.map((c) => c.textContent ?? c).join(''); }
-  set textContent(text) { this.children = text ? [text] : []; }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  setAttribute() {}
-  removeAttribute() {}
-  querySelectorAll() { return []; }
-  focus() {}
-  fire(type) { return this.listeners[type]({ preventDefault() {} }); }
-  find(text) {
-    for (const c of this.children) {
-      if (!(c instanceof Element)) continue;
-      const found = c.listeners.click && c.textContent === text ? c : c.find(text);
-      if (found) return found;
-    }
-    return null;
-  }
-}
-
-const json = (status, body) => new Response(JSON.stringify(body), { status });
-const refused = (status, code) => () => json(status, { error: { code } });
 const stream = (...events) => () => new Response(events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(''));
 const cut = stream(['start', {}], ['text', { text: 'half' }]); // ends without done
 const done = (run) => stream(['start', {}], ['done', { id: 1, ...run }]);
 const answered = done({ status: 'completed', answer: 'the answer' });
 const waits = (signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
 
-const realTimeout = globalThis.setTimeout;
 let loads = 0;
 let storage = null; // the tab's sessionStorage for the next open; null is a fresh sign-in
 
@@ -58,17 +19,12 @@ async function open(...replies) {
   storage ??= new Map([['session', JSON.stringify({ token: 't', email: 'e' })]]);
   const store = storage;
   storage = null;
-  const elements = new Map();
-  const $ = (id) => elements.get(id) ?? elements.set(id, new Element()).get(id);
   const keys = [];
   const options = replies[0] && typeof replies[0] === 'object' ? replies.shift() : {};
   const page = { created: 0, reads: 0, slow: null, history: [], offline: false, expired: false, ...options };
-  Object.assign(globalThis, {
-    document: { getElementById: $, createElement: () => new Element(), querySelectorAll: () => [], addEventListener() {}, hidden: false },
-    sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
-    location: { pathname: '/', reload() {} },
-    addEventListener() {},
-    setTimeout: (fn, ms) => realTimeout(fn, ms / 500), // the waits between attempts
+  const { $, until } = browser({
+    store,
+    path: '/',
     fetch: async (url, { method, headers, signal }) => {
       if (page.offline) throw new TypeError('offline');
       if (page.expired) return refused(401, 'Unauthorized')();
@@ -86,13 +42,6 @@ async function open(...replies) {
     },
   });
   await import(`../static/chat.js?load=${++loads}`); // its state starts anew
-  const until = async (what, check) => {
-    for (let i = 0; i < 400; i++) {
-      if (check()) return;
-      await new Promise((r) => { realTimeout(r, 5); });
-    }
-    assert.fail(`${what}; the page shows: ${$('turns').textContent}`);
-  };
   const idle = () => until('still answering', () => $('stop').hidden !== false);
   return Object.assign(page, {
     $, keys, store, until, idle,
@@ -177,6 +126,14 @@ const signIn = (store, email) => {
   store.set('session', JSON.stringify({ token: 't2', email }));
   storage = store;
 };
+
+test('a refused message goes in front of what was written meanwhile', async () => {
+  const p = await open(cut, refused(409, 'ConversationFull'));
+  await p.send('first');
+  p.$('text').value = 'next';
+  await p.idle();
+  assert.equal(p.$('text').value, 'first\n\nnext');
+});
 
 test('a message that meets an expired sign-in is offered again, with its key', async () => {
   const p = await open(answered, cut, refused(401, 'Unauthorized'));

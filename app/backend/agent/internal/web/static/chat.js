@@ -182,7 +182,8 @@ async function ask(text, key = newKey()) {
       unsettled.delete(key);
       turn.node.remove();
       $('welcome').hidden = $('turns').childElementCount > 0;
-      if (!$('text').value) $('text').value = text;
+      // in front of what was written meanwhile
+      $('text').value = [text, $('text').value].filter(Boolean).join('\n\n');
       $('chat-error').textContent = message(e.code);
     }
   } finally {

@@ -65,7 +65,7 @@ tasks:
     desc: Run the tests of the pages' scripts (needs Node 22.7+, no packages)
     dir: "{{.BACKEND_DIR}}/agent"
     cmds:
-      - node --test internal/web/test/chat.test.mjs
+      - node --test internal/web/test/*.test.mjs
 
   vet:
     desc: go vet pkg and every service
