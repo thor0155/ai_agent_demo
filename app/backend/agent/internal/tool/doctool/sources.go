@@ -14,7 +14,8 @@ import (
 
 var (
 	// marks are one or more in the same brackets, as models also write them.
-	marks  = regexp.MustCompile(`[ \t]*[\[［【]\s*D\d+(?:\s*[,，、]\s*D\d+)*\s*[\]］】]`)
+	// Plain numbers count too: they would pass for the ones that Number gives.
+	marks  = regexp.MustCompile(`[ \t]*[\[［【]\s*(?:D\d+|\d{1,2})(?:\s*[,，、]\s*(?:D\d+|\d{1,2}))*\s*[\]］】]`)
 	number = regexp.MustCompile(`D(\d+)`)
 )
 
@@ -88,7 +89,8 @@ func ids(mark string) []uint64 {
 }
 
 // Number puts the sources' numbers in place of the marks: [D7] becomes [1].
-// A mark that is not of a source is made up, and goes.
+// A mark that is not of a source is made up, and goes, as does a number that
+// the model wrote itself.
 func Number(answer string, sources []model.Source) string {
 	numbers := map[uint64]int{}
 	for _, s := range sources {

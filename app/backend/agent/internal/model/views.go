@@ -33,7 +33,7 @@ type Run struct {
 	// Sources are the passages of documents behind the answer. Empty: none was
 	// found; missing: documents have no part in it.
 	Sources []Source `json:"sources,omitzero"`
-	// LookedUp is false when no tool has answered: then the model wrote the
+	// LookedUp is false when no tool has looked anything up: then the model wrote the
 	// answer from the conversation alone, or made it up.
 	LookedUp bool `json:"looked_up"`
 }

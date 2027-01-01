@@ -101,7 +101,7 @@ func (s *Service) Send(ctx context.Context, accountID, conversationID uint64, ke
 		Messages: messages,
 		OnEvent:  onEvent,
 		OnToolCall: func(ctx context.Context, r agent.ToolRecord) error {
-			run.LookedUp = run.LookedUp || r.Outcome != agent.OutcomeError
+			run.LookedUp = run.LookedUp || r.Answered()
 			return record(ctx, r)
 		},
 	})

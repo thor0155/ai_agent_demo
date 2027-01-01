@@ -75,7 +75,9 @@ func TestSources(t *testing.T) {
 		"never searched":          {nil, nil, "一定是這樣 [D7]", nil, "一定是這樣"},
 		"the search failed":       {nil, failed, "一定是這樣 [D7]", nil, "一定是這樣"},
 		"planted in a ticket":     {nil, ticket, "一定是這樣 [D7]", nil, "一定是這樣"},
-		"other brackets stay":     {nil, nil, "[1] [Disk] D7 [D]", nil, "[1] [Disk] D7 [D]"},
+		"numbers of its own":      {nil, run, "時間 [D7]。5 台 [1]。【2】[D8, 1] [1、3]", []model.Source{source(vpn, 1), source(mail, 2)}, "時間 [1]。5 台。[2]"},
+		"only such a number":      {nil, nil, "一定 [1]", nil, "一定"},
+		"other brackets stay":     {nil, nil, "[Disk] D7 [D] [2027] []", nil, "[Disk] D7 [D] [2027] []"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Sources(tc.earlier, tc.run, tc.answer)

@@ -332,6 +332,7 @@ func TestSources(t *testing.T) {
 		fake.Say("密碼要 99 個字 [D8]。"),
 		search("2", "down"), fake.Say("大概 12 小時。"),
 		fake.Use(fake.Call("3", "get_ticket", `{"ticket_no":"IT-1009"}`)), fake.Say("沒有這張工單。"),
+		fake.Use(fake.Call("4", "search_docs", `{"query":"vpn"}`), fake.Call("5", "web_search", `{}`)), fake.Say("可以連 6 台 [1]。"),
 	), time.Minute)
 	c := f.conversation(irene)
 	vpn := []model.Source{{ID: 7, Number: 1, Document: "VPN", Section: "時間", Text: "12 小時"}}
@@ -342,6 +343,7 @@ func TestSources(t *testing.T) {
 		{Answer: "密碼要 99 個字。"},
 		{Answer: "大概 12 小時。"},
 		{Answer: "沒有這張工單。", LookedUp: true}, // a refusal is an answer too
+		{Answer: "可以連 6 台。"},                // but not one that looked nothing up
 	} {
 		key := string(rune('a' + i))
 		r, err := f.Send(ctx, irene, c, key, "hi", ignore)

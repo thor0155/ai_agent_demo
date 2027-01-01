@@ -302,14 +302,14 @@ flowchart TD
     M -->|no| F{"Did this answer search<br/>the documents?"}
     F -->|"yes, and found passages"| U["List what was found, and say that<br/>the AI did not name what it used"]
     F -->|"yes, and found nothing"| N["Say that nothing was found"]
-    F -->|no| T{"Did any tool answer?"}
+    F -->|no| T{"Did any tool<br/>look something up?"}
     T -->|yes| O["Nothing to add"]
     T -->|no| W["Warn that the AI<br/>looked nothing up"]
 ```
 
-- **A made-up source is never listed**: in the first tests the small model once answered without searching and copied the mark from the example in its instructions. Only passages that the tool has returned count, and text in a ticket that looks like a passage does not.
+- **A made-up source is never listed**: in the first tests the small model once answered without searching and copied the mark from the example in its instructions. Only passages that the tool has returned count, and text in a ticket that looks like a passage does not. A number such as `[1]` that the model writes itself is removed too, because it would look like a checked one.
 - **The page shows the original text** under each source, so that the employee can compare. A copy is stored with the answer, so an old answer still shows the text that it was based on after the document has changed.
-- **An answer without any lookup says so**: this also covers a model that makes up tickets, which the small model [has done](#measured-results). Greetings get the same note.
+- **An answer without any lookup says so**: this also covers a model that makes up tickets, which the small model [has done](#measured-results). A call that is refused before it looks anything up, such as one with wrong input, does not count. Greetings get the same note.
 
 **What this does not guarantee**: the source exists and was found, but not that the model has read it correctly. The evaluation in phase 5 will measure that.
 
