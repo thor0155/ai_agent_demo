@@ -152,12 +152,18 @@ async function ask(text, key = newKey()) {
       const created = await again(() => call('/conversations', { method: 'POST', key, body: { title }, signal }), signal);
       current = created.data.id;
     }
-    const run = await again(() => stream(turn, key, signal), signal);
+    let run = await again(() => stream(turn, key, signal), signal);
+    if (run.status === 'canceled') {
+      // an earlier attempt, stopped or cut off: it has ended, so a new one
+      // does not answer twice
+      key = newKey();
+      run = await again(() => stream(turn, key, signal), signal);
+    }
     turn.finish(run, retry()); // it has ended: another try is a new message
     announce(run.status === 'completed' ? '已回答。' : message(run.error_code));
   } catch (e) {
     if (signal.aborted) {
-      turn.finish({ status: 'canceled', error_code: 'Canceled' }, retry());
+      turn.finish({ status: 'canceled', error_code: 'Canceled' }, retry(key)); // the server may have finished it
     } else if (unsettled(e) || e.code === 'TooManyRequests') { // a limit says nothing about an earlier attempt
       turn.finish({ status: 'failed', error_code: e.code }, retry(key));
     } else { // refused before it began: back to the editor

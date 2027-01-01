@@ -110,6 +110,7 @@ task agent:run
 
 ```bash
 task backend:test             # unit and integration tests (PostgreSQL and Redis in testcontainers)
+task backend:test:web         # the pages' scripts (Node 22.7+, no packages)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
 task itsm:e2e agent:e2e       # end-to-end, against the running stack
 E2E_MODEL=1 task agent:e2e    # also sends messages: billed, unless the stack runs with backend:up:fake
@@ -161,7 +162,7 @@ curl localhost:8091/api/itsm/v1/tickets -H "X-Internal-Token: $(cat .secrets/int
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Pull requests and pushes to `main` that change code; daily | Per Go module: tidy, build, golangci-lint, govulncheck, tests with `-race`. End-to-end tests against the compose stack |
+| `ci.yml` | Pull requests and pushes to `main` that change code; daily | Per Go module: tidy, build, golangci-lint, govulncheck, tests with `-race`, and the tests of the pages' scripts. End-to-end tests against the compose stack |
 | `claude-code-review.yml` | Pull requests that are not drafts | Claude reviews the change by [docs/code-review-guidelines.md](docs/code-review-guidelines.md), read from the base branch, and comments; a person decides |
 | `claude.yml` | `@claude` in an issue, a comment or a review | Claude answers, or pushes a fix to a branch |
 
