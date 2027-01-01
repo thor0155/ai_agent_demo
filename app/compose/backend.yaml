@@ -100,6 +100,7 @@ services:
       MODEL_PROVIDER: ${MODEL_PROVIDER:-claude}
       MODEL_NAME: ${MODEL_NAME:-claude-haiku-5-5}
       MODEL_EFFORT: ${MODEL_EFFORT:-medium}
+    extra_hosts: ["host.docker.internal:host-gateway"] # Ollama on the host; Docker Desktop has it, Linux does not
     volumes: ["../.secrets:/secrets:ro"]
     ports: ["127.0.0.1:8092:8080"]
     depends_on:

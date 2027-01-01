@@ -136,7 +136,8 @@ const extraContent = "extra_content"
 
 func (m *Model) response(text string, calls []*call, stop llm.StopReason, u openai.CompletionUsage) (*llm.Response, error) {
 	blocks := []any{} // an empty answer is [], not null
-	if text != "" {
+	// Claude refuses a blank text block, should the conversation go on there.
+	if strings.TrimSpace(text) != "" {
 		blocks = append(blocks, block{Type: "text", Text: text})
 	}
 	var toolCalls []llm.ToolCall

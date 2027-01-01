@@ -436,7 +436,7 @@ erDiagram
 | `MODEL_EFFORT` | `medium` | 思考的多寡：`low`、`medium`、`high`、`xhigh`、`max`。`openai` 另有 `none`、`minimal`。模型不支援這項設定時用 `default`，也就是不送出 |
 | `ANTHROPIC_API_KEY` | 無 | `claude` 的金鑰。直接用 `go run` 執行時，也可以改用 `ant auth login` 登入 |
 | `OPENAI_API_KEY` | 無 | `openai` 的金鑰。Ollama 不需要 |
-| `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/`；容器裡的 agent 連本機的 Ollama 是 `http://host.docker.internal:11434/v1/` |
+| `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/`；容器裡的 agent 連本機的 Ollama 是 `http://host.docker.internal:11434/v1/`，在 Linux 上還要用 `OLLAMA_HOST` 讓 Ollama 接受容器的連線 |
 | `MODEL_MAX_TOKENS` | `16000` | 一次模型呼叫的輸出上限，包含思考 |
 | `RUN_TIMEOUT` | `2m` | 一次回答的時限 |
 | `ITSM_URL` | `http://itsm:8080` | ITSM 服務的位置 |

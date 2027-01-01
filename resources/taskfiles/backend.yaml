@@ -32,8 +32,8 @@ tasks:
     deps: [":keys:generate"]
     cmds:
       - docker compose --profile fakemodel build
-      # set here, not under env: a real key or provider in .env must not win
-      - MODEL_PROVIDER=claude ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake docker compose --profile backend --profile fakemodel up -d
+      # set here, not under env: a real key or another model in .env must not win
+      - MODEL_PROVIDER=claude MODEL_EFFORT=default ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake docker compose --profile backend --profile fakemodel up -d
 
   wire:
     desc: Generate wire code for every service

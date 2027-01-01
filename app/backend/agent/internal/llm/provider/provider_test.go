@@ -232,6 +232,14 @@ func TestAConversationChangesProvider(t *testing.T) {
 				{"type":"tool_result","tool_use_id":"t2","content":"two","is_error":true}]}]`,
 			sent(t, claude, history))
 	})
+	t.Run("blank text is not kept", func(t *testing.T) {
+		blank := twoCalls
+		blank.text = []string{"\n", "\n"}
+		res, err := openai.answers(t, blank).Call(t.Context(), llm.Request{}, ignore)
+		require.NoError(t, err)
+		assert.Len(t, res.ToolCalls, 2)
+		assert.NotContains(t, sent(t, claude, []llm.Message{user, res.Message, results}), `\n`, "Claude refuses a blank block")
+	})
 	t.Run("claude to claude", func(t *testing.T) {
 		assert.Contains(t, sent(t, claude, begin(t, claude)), `"signature":"c2ln"`, "its own thinking comes back")
 	})
