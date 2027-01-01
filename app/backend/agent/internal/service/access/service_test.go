@@ -37,7 +37,7 @@ import (
 const jason, tina, ming, irene, leo = 1, 2, 3, 6, 9 // the demo accounts, and their ITSM users
 
 var (
-	env = testenv.Postgres{Init: testdb.Init}
+	env = testenv.Postgres{Image: testdb.Image, Init: testdb.Init}
 	ctx = context.Background()
 )
 

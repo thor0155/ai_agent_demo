@@ -1,5 +1,5 @@
 // Package fakeapi is a small stand-in for the model APIs, Anthropic's Messages
-// API and OpenAI's Chat Completions, so that the whole stack runs without an
+// API and OpenAI's Chat Completions and Embeddings, so that the whole stack runs without an
 // API key: in CI, and to try the demo. It follows fixed rules and does
 // whatever it is asked, like a model that anyone can talk into anything.
 package fakeapi
@@ -13,11 +13,12 @@ import (
 )
 
 // Handler answers POST /v1/messages and POST /v1/chat/completions, each with
-// an event stream.
+// an event stream, and POST /v1/embeddings.
 func Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/messages", messages)
 	mux.HandleFunc("POST /v1/chat/completions", chatCompletions)
+	mux.HandleFunc("POST /v1/embeddings", embeddings)
 	return mux
 }
 

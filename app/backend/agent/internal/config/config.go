@@ -22,6 +22,7 @@ type Config struct {
 	RunTimeout time.Duration `mapstructure:"runTimeout"`
 	Model      llm.Config    `mapstructure:"model"`
 	Itsm       Itsm          `mapstructure:"itsm"`
+	Docs       Docs          `mapstructure:"docs"`
 
 	// RateLimitMultiplier scales every rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
@@ -35,6 +36,16 @@ type Itsm struct {
 	Timeout           time.Duration `mapstructure:"timeout"`
 }
 
+// Docs is how the IT documents are searched.
+type Docs struct {
+	// EmbeddingModel is the Ollama model that turns text into vectors.
+	EmbeddingModel string `mapstructure:"embeddingModel"`
+	// MinSimilarity is the least a passage must be like the question, from 0
+	// to 1. Less means that the documents do not hold the answer. Every
+	// embedding model needs its own value.
+	MinSimilarity float64 `mapstructure:"minSimilarity"`
+}
+
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	var cfg Config
 	if err := helper.UnmarshalKey("agent", &cfg); err != nil {
@@ -45,6 +56,9 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	}
 	if cfg.RunTimeout <= 0 || cfg.Itsm.Timeout <= 0 {
 		return nil, errors.New("agent.runTimeout and agent.itsm.timeout must be positive")
+	}
+	if cfg.Docs.MinSimilarity <= 0 || cfg.Docs.MinSimilarity >= 1 {
+		return nil, errors.New("agent.docs.minSimilarity must be between 0 and 1")
 	}
 	return &cfg, nil
 }

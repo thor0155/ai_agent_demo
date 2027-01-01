@@ -24,7 +24,7 @@ func migrator(db *gorm.DB) *gormigrate.Gormigrate {
 	return gormigrate.New(db, gormigrate.DefaultOptions, migration.GetGormMigrations())
 }
 
-var env = testenv.Postgres{Init: func(db *gorm.DB) error { return migrator(db).Migrate() }}
+var env = testenv.Postgres{Image: "pgvector/pgvector:pg17", Init: func(db *gorm.DB) error { return migrator(db).Migrate() }}
 
 func TestMain(m *testing.M) {
 	code := m.Run()
@@ -131,7 +131,7 @@ func TestDecisionsSurviveARollback(t *testing.T) {
 	before := state()
 	require.Len(t, before, 7)
 	m := migrator(db)
-	require.NoError(t, m.RollbackLast())
+	require.NoError(t, m.RollbackTo("202701020000"))
 	assert.False(t, db.Migrator().HasColumn(&entity.Approval{}, "decided_at"))
 	require.NoError(t, m.Migrate())
 	assert.Equal(t, before, state())

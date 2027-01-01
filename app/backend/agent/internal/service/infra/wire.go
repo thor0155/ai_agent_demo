@@ -14,5 +14,6 @@ var ProvideSet = wire.NewSet(
 	ProvideItsmClient,
 	ProvideTools,
 	ProvideModel,
+	ProvideEmbedder,
 	ProvideLoop,
 )

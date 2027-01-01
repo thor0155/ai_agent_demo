@@ -14,21 +14,19 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come answers from documents. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Answers from documents are in progress: the search works, and the chat does not use it yet. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | ITSM service: API, tables, sample data (20 users, 100 tickets) | ✅ |
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
 | 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice; chat page and approval page | ✅ |
-| 4 | Answers from documents, with their sources | 📋 |
+| 4 | Answers from documents, with their sources | 🚧 search done |
 | 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
 
 ✅ done · 🚧 in progress · 📋 planned
 
 ## Architecture
-
-Planned: vector search with pgvector.
 
 ```mermaid
 flowchart LR
@@ -37,6 +35,7 @@ flowchart LR
     A -->|tool calls| L[Model API]
     A -->|"HTTP: internal token<br/>+ acting user"| I["ITSM service<br/>(mock IT system)"]
     A --> ADB[("PostgreSQL agent_db<br/>pgvector")]
+    A -->|document search| O["Ollama<br/>embedding model"]
     A --> R[("Redis<br/>token versions,<br/>rate limits")]
     I --> IDB[("PostgreSQL itsm_db")]
 ```
@@ -46,7 +45,7 @@ Each service has its own database and account. The agent reaches IT data only th
 How each service works, with flow charts (in Traditional Chinese):
 
 - [Setup](docs/setup.md): what to install, where it comes from, Ollama, and how to change to Claude Haiku
-- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the web pages, tables, limits
+- [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the document search, the web pages, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 - [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
 
@@ -56,7 +55,7 @@ How each service works, with flow charts (in Traditional Chinese):
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
 | The agent's model | Qwen 3.5 4B on your own machine with Ollama, free, through OpenAI's Go SDK (`openai-go/v4`). Instead: Claude Haiku 5.5 through Anthropic's (`anthropic-sdk-go/v2`), or OpenAI or Gemini. [Settings](docs/agent.md#設定) choose; OpenAI's newest models have [limits](docs/agent.md#呼叫模型的方式). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ [tried](docs/agent.md#實測結果) with Ollama; the others against stand-in APIs only |
-| Embeddings for document search | Not chosen yet; the vectors go into pgvector | 📋 |
+| Embeddings for document search | Qwen3 Embedding 0.6B on your own machine with Ollama, free, whichever model answers; the vectors go into pgvector. It puts the right section among the first 3 for [21 of 22 questions](docs/agent.md#搜尋品質) | ✅ |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.
 
@@ -84,7 +83,7 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 
 ```bash
 cp .env.example .env          # names the model; Claude Haiku is there too, ready to use with a key
-task ollama:setup             # downloads the model, 3.3 GB, once
+task ollama:setup             # downloads the models, 3.9 GB, once
 task docker:up                # builds the images, then starts the database, migrations, sample data and services
 curl localhost:8091/readyz    # itsm
 curl localhost:8092/readyz    # agent
@@ -94,7 +93,7 @@ Then open http://localhost:8092 and sign in as `brian.tseng@example.com` with th
 
 Without a model, run `task backend:build backend:up:fake` instead of `task docker:up`: a stand-in for the model API answers by fixed rules. It understands 「工單」, ticket numbers and 「申請 vpn」 with the code of an access item, and does whatever it is told, so it also shows the permission checks at work.
 
-A database volume from before the agent service lacks its database: run `task docker:infra docker:postgres:init` once first.
+A database volume from an older version lacks the agent's database or its vector extension: run `task docker:infra docker:postgres:init` once first.
 
 ### B. Data stores in containers, services with `go run`
 
@@ -105,7 +104,7 @@ task docker:forward           # port-forward PostgreSQL to 127.0.0.1:15432 and R
 task itsm:migrate             # create the tables
 task itsm:seed                # load the sample data, the same every time (-- --reset replaces what is there)
 task itsm:run
-task agent:migrate agent:seed  # in another terminal: the same for the agent
+task agent:migrate agent:seed backend:docs  # in another terminal: the same for the agent, and its documents
 task ollama:setup             # once
 task agent:run
 ```
@@ -116,6 +115,7 @@ task agent:run
 task backend:test             # unit and integration tests (PostgreSQL and Redis in testcontainers)
 task backend:test:web         # the pages' scripts (Node 22.7+, no packages)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
+task backend:eval:docs        # measures the document search with the real embedding model in Ollama
 task itsm:e2e agent:e2e       # end-to-end, against the running stack
 E2E_MODEL=claude task agent:e2e  # also sends messages, to the stand-in: after backend:up:fake (openai: after backend:up:fake FORMAT=openai)
 ```

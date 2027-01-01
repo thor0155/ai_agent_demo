@@ -67,6 +67,11 @@ agent:
     url: ${ITSM_URL:http://itsm:8080}
     internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
     timeout: ${ITSM_TIMEOUT:5s}
+  # the search in the IT documents; the model runs in Ollama (OLLAMA_BASE_URL),
+  # whatever the provider above
+  docs:
+    embeddingModel: ${EMBEDDING_MODEL:qwen3-embedding:0.6b}
+    minSimilarity: ${DOC_MIN_SIMILARITY:0.52} # measured for that model: task backend:eval:docs
   # multiplies every rate limit, e.g. for repeated local test runs
   rateLimitMultiplier: ${RATE_LIMIT_MULTIPLIER:1}
 
