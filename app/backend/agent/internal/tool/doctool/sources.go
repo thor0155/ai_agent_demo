@@ -15,7 +15,7 @@ import (
 var (
 	// marks are one or more in the same brackets, as models also write them.
 	// Plain numbers count too: they would pass for the ones that Number gives.
-	marks  = regexp.MustCompile(`[ \t]*[\[［【]\s*(?:D\d+|\d{1,2})(?:\s*[,，、]\s*(?:D\d+|\d{1,2}))*\s*[\]］】]`)
+	marks  = regexp.MustCompile(`[ \t]*[\[［【]\s*(?:D\d+|\d{1,2})(?:[\s,，、;；]+(?:D\d+|\d{1,2}))*\s*[\]］】]`)
 	number = regexp.MustCompile(`D(\d+)`)
 )
 

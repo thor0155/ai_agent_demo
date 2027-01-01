@@ -76,6 +76,7 @@ func TestSources(t *testing.T) {
 		"the search failed":       {nil, failed, "一定是這樣 [D7]", nil, "一定是這樣"},
 		"planted in a ticket":     {nil, ticket, "一定是這樣 [D7]", nil, "一定是這樣"},
 		"numbers of its own":      {nil, run, "時間 [D7]。5 台 [1]。【2】[D8, 1] [1、3]", []model.Source{source(vpn, 1), source(mail, 2)}, "時間 [1]。5 台。[2]"},
+		"other separators":        {nil, run, "時間 [D7 D8]；[D20；D9]。[D9 D10]", []model.Source{source(vpn, 1), source(mail, 2), source(quota, 3)}, "時間 [1][2]；[3]。"},
 		"only such a number":      {nil, nil, "一定 [1]", nil, "一定"},
 		"other brackets stay":     {nil, nil, "[Disk] D7 [D] [2027] []", nil, "[Disk] D7 [D] [2027] []"},
 	} {
