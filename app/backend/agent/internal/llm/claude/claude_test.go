@@ -123,7 +123,7 @@ func TestHaiku(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, body, "fallbacks")
 	assert.NotContains(t, body, "output_config")
-	assert.NotContains(t, header.Get("anthropic-beta"), "fallback")
+	assert.Contains(t, header.Get("anthropic-beta"), "server-side-fallback-2026-07-01", "for the fallback blocks of an earlier model")
 	assert.Contains(t, header.Get("anthropic-beta"), "thinking-binding-controls-2026-08-01")
 }
 

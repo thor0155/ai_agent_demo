@@ -82,7 +82,10 @@ func (m *Model) params(req llm.Request) anthropic.BetaMessageNewParams {
 		// from the open conversations; the default is to refuse the request.
 		Thinking: anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{
 			BlockBinding: anthropic.BetaThinkingBlockBindingParam{PrefixMismatchBehavior: "drop_block"}}},
-		Betas: []anthropic.AnthropicBeta{anthropic.AnthropicBetaThinkingBindingControls2026_08_01},
+		// The second one also without fallbacks: a conversation where another
+		// model once took over holds a block that the API only reads with it.
+		Betas: []anthropic.AnthropicBeta{anthropic.AnthropicBetaThinkingBindingControls2026_08_01,
+			anthropic.AnthropicBetaServerSideFallback2026_07_01},
 	}
 	if m.cfg.Effort != llm.EffortDefault {
 		p.OutputConfig.Effort = anthropic.BetaOutputConfigEffort(m.cfg.Effort)
@@ -91,7 +94,6 @@ func (m *Model) params(req llm.Request) anthropic.BetaMessageNewParams {
 	// Anthropic recommends for it. Haiku has none.
 	if !strings.HasPrefix(m.cfg.Name, "claude-haiku-") {
 		p.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
-		p.Betas = append(p.Betas, anthropic.AnthropicBetaServerSideFallback2026_07_01)
 	}
 	for _, t := range req.Tools {
 		// Without eager_input_streaming: the inputs are a few words, and the
