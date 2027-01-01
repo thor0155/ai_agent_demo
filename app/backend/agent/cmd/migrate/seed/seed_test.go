@@ -108,3 +108,31 @@ func TestMigrationRollsBack(t *testing.T) {
 	require.NoError(t, m.Migrate())
 	assert.True(t, db.Migrator().HasTable("accounts"))
 }
+
+// Requests in every state survive a rollback and the upgrade after it.
+func TestDecisionsSurviveARollback(t *testing.T) {
+	db := env.DB(t)
+	_, err := Load(db, password, true)
+	require.NoError(t, err)
+	require.NoError(t, db.Exec("INSERT INTO conversations (account_id, title, idempotency_key, created_at, updated_at) VALUES (6, 'x', 'k', now(), now())").Error)
+	require.NoError(t, db.Exec("INSERT INTO runs (conversation_id, status, model, idempotency_key, request_hash, started_at, deadline_at, finished_at) VALUES (1, 'completed', 'm', 'k', '', now(), now(), now())").Error)
+	require.NoError(t, db.Exec(`INSERT INTO approvals (run_id, account_id, approver_id, item_code, item_name, risk_level, reason, status, error_code,
+			idempotency_key, next_attempt_at, created_at, expires_at, decided_at, finished_at)
+		SELECT 1, 6, 2, s, s, 'high', 'x', s, CASE WHEN s = 'failed' THEN 'InvalidApprover' ELSE '' END, s, now(), now(), now() + interval '7 days',
+			CASE WHEN s NOT IN ('pending', 'expired') THEN now() END, CASE WHEN s NOT IN ('pending', 'approved') THEN now() END
+		FROM unnest(ARRAY['pending', 'approved', 'executed', 'failed', 'rejected', 'expired']) s`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO approvals (run_id, account_id, item_code, item_name, risk_level, reason, status, idempotency_key, next_attempt_at, created_at, finished_at)
+		VALUES (1, 6, 'low', 'low', 'low', 'x', 'executed', 'low', now(), now(), now())`).Error)
+	state := func() []entity.Approval {
+		var list []entity.Approval
+		require.NoError(t, db.Order("id").Find(&list).Error)
+		return list
+	}
+	before := state()
+	require.Len(t, before, 7)
+	m := migrator(db)
+	require.NoError(t, m.RollbackLast())
+	assert.False(t, db.Migrator().HasColumn(&entity.Approval{}, "decided_at"))
+	require.NoError(t, m.Migrate())
+	assert.Equal(t, before, state())
+}

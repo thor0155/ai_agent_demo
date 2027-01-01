@@ -38,7 +38,7 @@ func New(s Requests) []tool.Tool {
 	return []tool.Tool{
 		tool.New(llm.ToolSpec{
 			Name: "request_access",
-			Description: "替目前登入者申請一項系統權限。只在員工明確要求申請時使用。低風險的權限會立刻開通，高風險的會送交直屬主管審核。" +
+			Description: "替目前登入者申請一項系統權限。只在員工明確要求申請時使用。低風險的權限會立刻開通，高風險的會送交直屬主管審核，送出前先告知員工：主管會看到他在這個對話中寫的訊息。" +
 				"同一項權限已有未完成的申請時，回傳那一筆，不會重複申請。" + statuses,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"item_code":{"type":"string","description":"權限的 code，來自 list_access_items"},` +

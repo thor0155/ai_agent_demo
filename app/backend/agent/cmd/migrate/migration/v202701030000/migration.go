@@ -19,7 +19,13 @@ var up = []string{
 	`ALTER TABLE approvals
 		DROP CONSTRAINT approvals_status_check,
 		ADD CONSTRAINT approvals_status_check
-			CHECK (status IN ('pending', 'approved', 'executed', 'failed', 'rejected', 'expired')),
+			CHECK (status IN ('pending', 'approved', 'executed', 'failed', 'rejected', 'expired'))`,
+	// what a rollback has left
+	`UPDATE approvals SET status = error_code, error_code = ''
+		WHERE status = 'failed' AND error_code IN ('rejected', 'expired')`,
+	`UPDATE approvals SET decided_at = COALESCE(finished_at, created_at)
+		WHERE risk_level = 'high' AND status NOT IN ('pending', 'expired')`,
+	`ALTER TABLE approvals
 		ADD CONSTRAINT approvals_expiry_check CHECK ((risk_level = 'high') = (expires_at IS NOT NULL)),
 		-- no code can get a high-risk request past "pending" without a decision
 		ADD CONSTRAINT approvals_decision_check
@@ -45,11 +51,14 @@ var GormMigration = &gormigrate.Migration{
 	Rollback: func(tx *gorm.DB) error { return run(tx, down) },
 }
 
-func run(tx *gorm.DB, ddls []string) error {
-	for _, ddl := range ddls {
-		if err := tx.Exec(ddl).Error; err != nil {
-			return errors.WithStack(err)
+// run is all or nothing, so that a migration that failed can run again.
+func run(db *gorm.DB, statements []string) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, q := range statements {
+			if err := tx.Exec(q).Error; err != nil {
+				return errors.WithStack(err)
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
