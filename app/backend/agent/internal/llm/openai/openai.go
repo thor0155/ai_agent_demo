@@ -141,17 +141,15 @@ func (m *Model) response(text string, calls []*call, stop llm.StopReason, u open
 		blocks = append(blocks, block{Type: "text", Text: text})
 	}
 	var toolCalls []llm.ToolCall
-	extras, used := map[string]json.RawMessage{}, map[string]bool{}
+	extras := map[string]json.RawMessage{}
 	for _, c := range calls {
-		if !goodID.MatchString(c.id) || used[c.id] {
-			c.id = "call_" + rand.Text()
-		}
-		used[c.id] = true
-		t := llm.ToolCall{ID: c.id, Name: c.name, Input: input(c.input.String())}
+		// Never the provider's ID: some leave it out, or use the same in every
+		// answer, and the audit holds each ID once in a run.
+		t := llm.ToolCall{ID: "call_" + rand.Text(), Name: c.name, Input: input(c.input.String())}
 		toolCalls = append(toolCalls, t)
-		blocks = append(blocks, block{Type: "tool_use", ID: t.ID, Name: t.Name, Input: t.Input})
+		blocks = append(blocks, block{Type: "tool_use", ID: t.ID, Name: toolName(t.Name), Input: t.Input})
 		if c.extra != nil {
-			extras[c.id] = c.extra
+			extras[t.ID] = c.extra
 		}
 	}
 	if len(extras) > 0 {
@@ -176,8 +174,17 @@ func (m *Model) response(text string, calls []*call, stop llm.StopReason, u open
 	}, nil
 }
 
-// goodID is an ID that every provider takes back; OpenAI allows 40 characters.
-var goodID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,40}$`)
+var notInNames = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
+// toolName is a tool's name as every provider takes it back. The model can
+// make up any, and the conversation keeps it after the call was refused.
+func toolName(name string) string {
+	name = notInNames.ReplaceAllString(name, "_")
+	if name == "" {
+		return "unknown"
+	}
+	return name[:min(len(name), 64)]
+}
 
 // input is a call's arguments as a JSON object. The API does not promise one:
 // anything else is put in a field that no tool has, so the tool refuses the

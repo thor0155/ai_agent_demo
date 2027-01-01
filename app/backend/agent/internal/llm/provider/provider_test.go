@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -142,7 +143,13 @@ func TestEveryProvider(t *testing.T) {
 				res, err := p.answers(t, twoCalls).Call(t.Context(), llm.Request{}, func(s string) { parts = append(parts, s) })
 				require.NoError(t, err)
 				assert.Equal(t, twoCalls.text, parts, "as it comes")
-				assert.Equal(t, twoCalls.calls, res.ToolCalls)
+				require.Len(t, res.ToolCalls, 2)
+				assert.NotEqual(t, res.ToolCalls[0].ID, res.ToolCalls[1].ID)
+				for i, c := range res.ToolCalls {
+					want := twoCalls.calls[i]
+					want.ID = c.ID // an adapter may give its own
+					assert.Equal(t, want, c)
+				}
 				assert.Equal(t, llm.StopToolUse, res.Stop)
 				assert.Equal(t, llm.Usage{InputTokens: 40, CacheReadTokens: 60, OutputTokens: 20}, res.Usage)
 				text, err := llm.Text(res.Message)
@@ -199,6 +206,9 @@ func TestAConversationChangesProvider(t *testing.T) {
 	begin := func(t *testing.T, p wire) []llm.Message {
 		res, err := p.answers(t, twoCalls).Call(t.Context(), llm.Request{}, ignore)
 		require.NoError(t, err)
+		for i, c := range res.ToolCalls { // the IDs that results has
+			res.Message.Content = bytes.ReplaceAll(res.Message.Content, []byte(c.ID), []byte(twoCalls.calls[i].ID))
+		}
 		return []llm.Message{user, res.Message, results}
 	}
 	sent := func(t *testing.T, p wire, history []llm.Message) string {

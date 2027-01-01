@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"aiagentdemo/agent/internal/llm"
@@ -59,7 +60,7 @@ func TestGemini(t *testing.T) {
 	a, b := res.ToolCalls[0], res.ToolCalls[1]
 	assert.Equal(t, []string{"a", `{"x":1}`, "b", `{}`}, []string{a.Name, string(a.Input), b.Name, string(b.Input)})
 	assert.NotEqual(t, a.ID, b.ID)
-	assert.Regexp(t, goodID, a.ID)
+	assert.Regexp(t, `^[a-zA-Z0-9_-]{1,40}$`, a.ID, "what every provider takes back")
 
 	back := func(cfg llm.Config) []any {
 		_, err := model(t, cfg, &body, delta(`{"content":"ok"}`), finish("stop")).Call(context.Background(), llm.Request{Messages: []llm.Message{res.Message}}, ignore)
@@ -81,6 +82,33 @@ func TestInput(t *testing.T) {
 	} {
 		assert.JSONEq(t, want, string(input(arguments)), arguments)
 	}
+}
+
+// Some providers number the calls of each answer from 0. The audit holds an
+// ID once in a run, of several answers.
+func TestIDsAreNotRepeated(t *testing.T) {
+	var body map[string]any
+	m := model(t, gemini, &body, delta(`{"tool_calls":[{"index":0,"id":"0","type":"function","function":{"name":"a","arguments":"{}"}}]}`), finish("tool_calls"))
+	first, err := m.Call(t.Context(), llm.Request{}, ignore)
+	require.NoError(t, err)
+	second, err := m.Call(t.Context(), llm.Request{}, ignore)
+	require.NoError(t, err)
+	assert.NotEqual(t, first.ToolCalls[0].ID, second.ToolCalls[0].ID)
+}
+
+func TestToolName(t *testing.T) {
+	for name, want := range map[string]string{
+		"get_ticket": "get_ticket", "functions.get ticket": "functions_get_ticket", "": "unknown", "查": "_",
+		strings.Repeat("a", 65): strings.Repeat("a", 64),
+	} {
+		assert.Equal(t, want, toolName(name))
+	}
+	var body map[string]any
+	m := model(t, gemini, &body, delta(`{"tool_calls":[{"index":0,"id":"0","type":"function","function":{"name":"x.y","arguments":"{}"}}]}`), finish("tool_calls"))
+	res, err := m.Call(t.Context(), llm.Request{}, ignore)
+	require.NoError(t, err)
+	assert.Equal(t, "x.y", res.ToolCalls[0].Name, "the audit has what the model said")
+	assert.Contains(t, string(res.Message.Content), `"name":"x_y"`)
 }
 
 func TestRequest(t *testing.T) {
