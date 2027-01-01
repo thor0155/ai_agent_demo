@@ -82,12 +82,3 @@ func NewAccessRequest(r *entity.AccessRequest) AccessRequest {
 	return AccessRequest{ID: r.ID, ItemCode: r.Item.Code, ItemName: r.Item.Name, RiskLevel: r.Item.RiskLevel,
 		Reason: r.Reason, Status: r.Status, ApprovedBy: r.ApprovedBy, CreatedAt: r.CreatedAt}
 }
-
-// List maps rows to views; no rows are an empty list, never null.
-func List[E, V any](rows []*E, view func(*E) V) []V {
-	out := make([]V, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, view(r))
-	}
-	return out
-}

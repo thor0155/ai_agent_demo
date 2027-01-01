@@ -10,6 +10,7 @@ import (
 
 	"github.com/thor0155/go-framework/db/postgres"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/utils/slicetool"
 )
 
 type Service struct {
@@ -39,5 +40,5 @@ func (s *Service) List(ctx context.Context, user *entity.User, status string, of
 	if err != nil {
 		return nil, 0, err
 	}
-	return model.List(list, model.NewTicketSummary), total, nil
+	return slicetool.Map(list, model.NewTicketSummary), total, nil
 }

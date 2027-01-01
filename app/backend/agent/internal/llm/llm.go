@@ -1,11 +1,13 @@
 // Package llm is what the agent needs from a language model. The agent
-// depends on Model alone: the real one calls an API, package fake follows a
+// depends on Model alone. Each provider has an adapter: package claude,
+// package openai; package provider picks one, and package fake follows a
 // script.
 package llm
 
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 )
@@ -18,9 +20,13 @@ const (
 )
 
 // Message is one entry of a conversation. Content is a JSON array of content
-// blocks in the format of Anthropic's Messages API. The model's own messages
-// are kept and sent back exactly as they came: they can hold blocks that
-// only the model reads, and that it refuses once changed.
+// blocks. What every adapter writes and reads are the blocks text, tool_use and
+// tool_result, in the format of Anthropic's Messages API, so a conversation
+// can go on with another provider.
+//
+// A model's own messages can also hold blocks that only it reads, and that it
+// refuses once changed: they are kept and sent back exactly as they came.
+// Each adapter leaves out those of the others.
 type Message struct {
 	Role    Role
 	Content json.RawMessage
@@ -113,6 +119,49 @@ func (u *Usage) Add(o Usage) {
 	u.OutputTokens += o.OutputTokens
 	u.CacheReadTokens += o.CacheReadTokens
 	u.CacheWriteTokens += o.CacheWriteTokens
+}
+
+// Private is the block for what a provider wants back with a message and the
+// shared blocks cannot hold. Only the model that wrote it gets it.
+type Private struct {
+	Type  string          `json:"type"` // PrivateType
+	Model string          `json:"model"`
+	Data  json.RawMessage `json:"data"`
+}
+
+const PrivateType = "private"
+
+// Config is a model, whichever provider it is from.
+type Config struct {
+	// Provider is the adapter: claude or openai.
+	Provider string `mapstructure:"provider"`
+	// Name is the model's ID at the provider, such as claude-haiku-5-5.
+	Name string `mapstructure:"name"`
+	// Effort is how much the model thinks, in the provider's words, such as
+	// low, medium or high. EffortDefault leaves it to the model, also for
+	// one that does not think.
+	Effort string `mapstructure:"effort"`
+	// MaxTokens bounds the output of one call, thinking included.
+	MaxTokens int64 `mapstructure:"maxTokens"`
+}
+
+const EffortDefault = "default"
+
+// maxName is what the column runs.model holds.
+const maxName = 64
+
+// Validate checks the config against the efforts that the provider knows.
+func (c Config) Validate(efforts ...string) error {
+	if c.Name == "" || c.MaxTokens <= 0 {
+		return errors.New("the model needs a name and a positive maxTokens")
+	}
+	if len(c.Name) > maxName {
+		return errors.Newf("the model's name %q is longer than %d characters", c.Name, maxName)
+	}
+	if c.Effort != EffortDefault && !slices.Contains(efforts, c.Effort) {
+		return errors.Newf("unknown model effort %q; %s knows %v and %s", c.Effort, c.Provider, efforts, EffortDefault)
+	}
+	return nil
 }
 
 type Request struct {

@@ -54,10 +54,12 @@ agent:
   jwtPublicKeyFile: ${JWT_PUBLIC_KEY_FILE:/secrets/agent-jwt.pub}
   # one answer, with all its model and tool calls
   runTimeout: ${RUN_TIMEOUT:2m}
-  # Claude; the credentials come from the environment (ANTHROPIC_API_KEY)
+  # the credentials come from the environment: ANTHROPIC_API_KEY for claude;
+  # OPENAI_API_KEY and OPENAI_BASE_URL for openai
   model:
-    name: ${MODEL_NAME:claude-opus-5-6}
-    effort: ${MODEL_EFFORT:medium} # low / medium / high / xhigh / max
+    provider: ${MODEL_PROVIDER:claude} # claude / openai (and what speaks its Chat Completions API)
+    name: ${MODEL_NAME:claude-haiku-5-5}
+    effort: ${MODEL_EFFORT:medium} # low / medium / high / xhigh / max; default = the model's own
     maxTokens: ${MODEL_MAX_TOKENS:16000} # of one model call, thinking included
   itsm:
     url: ${ITSM_URL:http://itsm:8080}

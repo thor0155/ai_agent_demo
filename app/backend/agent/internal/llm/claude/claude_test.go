@@ -19,9 +19,11 @@ import (
 	"go.uber.org/zap"
 )
 
-var cfg = Config{Name: "claude-opus-5-6", Effort: "medium", MaxTokens: 1000}
+var cfg = llm.Config{Provider: "claude", Name: "claude-opus-5-6", Effort: "medium", MaxTokens: 1000}
 
-func model(t *testing.T, h http.HandlerFunc) *Model {
+func model(t *testing.T, h http.HandlerFunc) *Model { return modelOf(t, cfg, h) }
+
+func modelOf(t *testing.T, cfg llm.Config, h http.HandlerFunc) *Model {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	m, err := New(cfg, zap.NewNop(), option.WithBaseURL(srv.URL), option.WithAPIKey("k"), option.WithMaxRetries(0))
@@ -107,6 +109,24 @@ func TestCall(t *testing.T) {
 	assert.JSONEq(t, schema, string(sent))
 }
 
+// Haiku has no model to fall back on, and the default effort is not sent.
+func TestHaiku(t *testing.T) {
+	var body map[string]any
+	var header http.Header
+	answer := stream(start, open(0, `{"type":"text","text":"hi"}`), shut(0), stop("end_turn"), end)
+	m := modelOf(t, llm.Config{Name: "claude-haiku-5-5", Effort: llm.EffortDefault, MaxTokens: 10}, func(w http.ResponseWriter, r *http.Request) {
+		header = r.Header
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		answer(w, r)
+	})
+	_, err := m.Call(ctx, llm.Request{}, ignore)
+	require.NoError(t, err)
+	assert.NotContains(t, body, "fallbacks")
+	assert.NotContains(t, body, "output_config")
+	assert.Contains(t, header.Get("anthropic-beta"), "server-side-fallback-2026-07-01", "for the fallback blocks of an earlier model")
+	assert.Contains(t, header.Get("anthropic-beta"), "thinking-binding-controls-2026-08-01")
+}
+
 // Another model took over in the middle: the thinking and the tool calls of
 // the first one are neither kept nor run.
 func TestFallback(t *testing.T) {
@@ -147,7 +167,7 @@ func TestFailures(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	for _, bad := range []Config{{}, {Name: "m", Effort: "medium"}, {Name: "m", Effort: "huge", MaxTokens: 1}} {
+	for _, bad := range []llm.Config{{}, {Name: "m", Effort: "medium"}, {Name: "m", Effort: "huge", MaxTokens: 1}, {Name: "m", Effort: "none", MaxTokens: 1}} {
 		_, err := New(bad, zap.NewNop())
 		assert.Error(t, err)
 	}

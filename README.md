@@ -14,7 +14,7 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; Claude answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come answers from documents. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come answers from documents. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -54,7 +54,7 @@ How each service works, with flow charts (in Traditional Chinese):
 | Use | Choice | Status |
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
-| The agent's model | Claude Opus 5.6 through Anthropic's Go SDK (`anthropic-sdk-go/v2`); `MODEL_NAME` sets another one. The phase 5 evaluation compares models by accuracy, latency and cost | ✅ |
+| The agent's model | Claude Haiku 5.5 through Anthropic's Go SDK (`anthropic-sdk-go/v2`), or a model behind the Chat Completions API (OpenAI, Gemini, Ollama) through OpenAI's (`openai-go/v4`). [Settings](docs/agent.md#設定) choose; OpenAI's newest models have [limits](docs/agent.md#呼叫模型的方式). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ tested against stand-in APIs; not yet with a real model |
 | Embeddings for document search | Not chosen yet; the vectors go into pgvector | 📋 |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.
@@ -73,7 +73,7 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 - Go 1.27.5+
 - [Task](https://taskfile.dev/) 3.x
 - Docker with Compose
-- For real answers, a Claude API key or sign-in. Each message is billed. Without one, a scripted stand-in runs the whole stack
+- For real answers, a Claude API key or sign-in, or [another provider](docs/agent.md#呼叫模型的方式). The provider bills each message. Without one, a scripted stand-in runs the whole stack
 
 ## Quick start
 

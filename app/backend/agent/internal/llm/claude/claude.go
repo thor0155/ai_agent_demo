@@ -2,8 +2,11 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"aiagentdemo/agent/internal/llm"
 
@@ -14,29 +17,9 @@ import (
 	"go.uber.org/zap"
 )
 
-type Config struct {
-	// Name is the model's ID, such as claude-opus-5-6.
-	Name string `mapstructure:"name"`
-	// Effort is how much the model thinks: low, medium, high, xhigh or max.
-	Effort string `mapstructure:"effort"`
-	// MaxTokens bounds the output of one call, thinking included.
-	MaxTokens int64 `mapstructure:"maxTokens"`
-}
-
-func (c Config) validate() error {
-	if c.Name == "" || c.MaxTokens <= 0 {
-		return errors.New("the model needs a name and a positive maxTokens")
-	}
-	switch c.Effort {
-	case "low", "medium", "high", "xhigh", "max":
-		return nil
-	}
-	return errors.Newf("unknown model effort %q", c.Effort)
-}
-
 type Model struct {
 	client anthropic.Client
-	cfg    Config
+	cfg    llm.Config
 	log    *zap.Logger
 }
 
@@ -45,8 +28,8 @@ var _ llm.Model = (*Model)(nil)
 // New takes the credentials from the environment, as the SDK does:
 // ANTHROPIC_API_KEY, or the sign-in of `ant auth login`. Without any, New
 // works and each call fails.
-func New(cfg Config, log *zap.Logger, opts ...option.RequestOption) (*Model, error) {
-	if err := cfg.validate(); err != nil {
+func New(cfg llm.Config, log *zap.Logger, opts ...option.RequestOption) (*Model, error) {
+	if err := cfg.Validate("low", "medium", "high", "xhigh", "max"); err != nil {
 		return nil, err
 	}
 	return &Model{client: anthropic.NewClient(opts...), cfg: cfg, log: log.Named("claude")}, nil
@@ -88,23 +71,29 @@ func (m *Model) Call(ctx context.Context, req llm.Request, onText func(string)) 
 func (m *Model) params(req llm.Request) anthropic.BetaMessageNewParams {
 	cache := anthropic.NewBetaCacheControlEphemeralParam()
 	p := anthropic.BetaMessageNewParams{
-		Model:        m.cfg.Name,
-		MaxTokens:    m.cfg.MaxTokens,
-		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(m.cfg.Effort)},
+		Model:     m.cfg.Name,
+		MaxTokens: m.cfg.MaxTokens,
 		// Two caches: the tools and the system prompt, the same for every
 		// employee, and the conversation so far.
 		System:       []anthropic.BetaTextBlockParam{{Text: req.System, CacheControl: cache}},
 		CacheControl: cache,
-		// A message that a safety check wrongly stops is answered by the model
-		// Anthropic recommends for it.
-		Fallbacks: anthropic.BetaFallbacksParamOfDefault(),
 		// The model's earlier thinking is valid only behind the prompt and the
 		// tools it was made with. After a release that changes them, drop it
 		// from the open conversations; the default is to refuse the request.
 		Thinking: anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{
 			BlockBinding: anthropic.BetaThinkingBlockBindingParam{PrefixMismatchBehavior: "drop_block"}}},
-		Betas: []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01,
-			anthropic.AnthropicBetaThinkingBindingControls2026_08_01},
+		// The second one also without fallbacks: a conversation where another
+		// model once took over holds a block that the API only reads with it.
+		Betas: []anthropic.AnthropicBeta{anthropic.AnthropicBetaThinkingBindingControls2026_08_01,
+			anthropic.AnthropicBetaServerSideFallback2026_07_01},
+	}
+	if m.cfg.Effort != llm.EffortDefault {
+		p.OutputConfig.Effort = anthropic.BetaOutputConfigEffort(m.cfg.Effort)
+	}
+	// A message that a safety check wrongly stops is answered by the model
+	// Anthropic recommends for it. Haiku has none.
+	if !strings.HasPrefix(m.cfg.Name, "claude-haiku-") {
+		p.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
 	}
 	for _, t := range req.Tools {
 		// Without eager_input_streaming: the inputs are a few words, and the
@@ -116,10 +105,31 @@ func (m *Model) params(req llm.Request) anthropic.BetaMessageNewParams {
 	}
 	for _, msg := range req.Messages {
 		p.Messages = append(p.Messages, param.Override[anthropic.BetaMessageParam](map[string]any{
-			"role": msg.Role, "content": msg.Content,
+			"role": msg.Role, "content": shared(msg.Content),
 		}))
 	}
 	return p
+}
+
+// shared is content without the blocks private to another provider, which the
+// API does not know. Without any it stays as it is, to the byte.
+func shared(content json.RawMessage) json.RawMessage {
+	if !bytes.Contains(content, []byte(`"`+llm.PrivateType+`"`)) {
+		return content
+	}
+	var blocks []json.RawMessage
+	if json.Unmarshal(content, &blocks) != nil {
+		return content // the API says what is wrong with it
+	}
+	kept := slices.DeleteFunc(slices.Clone(blocks), func(b json.RawMessage) bool {
+		var block struct{ Type string }
+		return json.Unmarshal(b, &block) == nil && block.Type == llm.PrivateType
+	})
+	out, err := json.Marshal(kept)
+	if err != nil || len(kept) == len(blocks) {
+		return content
+	}
+	return out
 }
 
 func response(msg *anthropic.BetaMessage) (*llm.Response, error) {

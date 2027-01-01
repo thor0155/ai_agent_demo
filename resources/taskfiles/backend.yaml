@@ -32,8 +32,8 @@ tasks:
     deps: [":keys:generate"]
     cmds:
       - docker compose --profile fakemodel build
-      # set here, not under env: a real key in .env must not win
-      - ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake docker compose --profile backend --profile fakemodel up -d
+      # set here, not under env: a real key or another model in .env must not win
+      - MODEL_PROVIDER=claude MODEL_EFFORT=default ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake docker compose --profile backend --profile fakemodel up -d
 
   wire:
     desc: Generate wire code for every service
@@ -65,7 +65,7 @@ tasks:
     desc: Run the tests of the pages' scripts (needs Node 22.7+, no packages)
     dir: "{{.BACKEND_DIR}}/agent"
     cmds:
-      - node --test internal/web/test/*.test.mjs
+      - node --test --test-timeout=60000 internal/web/test/*.test.mjs
 
   vet:
     desc: go vet pkg and every service

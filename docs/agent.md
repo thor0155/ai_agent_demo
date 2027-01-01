@@ -1,6 +1,6 @@
 # Agent 服務說明
 
-Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，執行 Claude 要求的工具，再把答案串流回去。程式在 [app/backend/agent](../app/backend/agent)。
+Agent 是員工對話的後端：確認員工身分，把訊息交給模型，執行模型要求的工具，再把答案串流回去。程式在 [app/backend/agent](../app/backend/agent)。
 
 最重要的設計是：**模型只能提出要求，能不能做由後端決定**。模型被話術騙倒時，仍然拿不到其他員工的資料。
 
@@ -16,7 +16,7 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給 Claude，�
 - [權限如何把關](#權限如何把關)
 - [SSE 事件](#sse-事件)
 - [一次回答的狀態](#一次回答的狀態)
-- [呼叫 Claude 的方式](#呼叫-claude-的方式)
+- [呼叫模型的方式](#呼叫模型的方式)
 - [資料表](#資料表)
 - [各項上限](#各項上限)
 - [設定](#設定)
@@ -31,7 +31,9 @@ flowchart TB
         W["internal/web<br/>兩個頁面的檔案"]
         H["handler<br/>驗證身分、限流、SSE"] --> C["service/chat<br/>對話歸屬、冪等、保存結果"]
         C --> L["internal/agent<br/>工具呼叫迴圈"]
-        L --> M["internal/llm/claude<br/>模型"]
+        L --> M["internal/llm<br/>模型的共用介面"]
+        M --> MC["llm/claude"]
+        M --> MO["llm/openai"]
         H --> AS
         L --> T["internal/tool/itsmtool<br/>5 個查詢工具"]
         L --> AT["internal/tool/accesstool<br/>申請、查進度"]
@@ -39,7 +41,8 @@ flowchart TB
         T --> IC["internal/client/itsm"]
         AS --> IC
     end
-    M -->|"Messages API（串流）"| CL["Claude"]
+    MC -->|"Messages API（串流）"| CL["Claude（預設）"]
+    MO -->|"Chat Completions（串流）"| OA["OpenAI、Gemini、Ollama 等"]
     IC -->|"內部 token + 員工 ID"| I["ITSM 服務"]
     C --> DB[("PostgreSQL agent_db")]
     AS --> DB
@@ -53,7 +56,7 @@ flowchart TB
 | `internal/service/chat` | 對話屬於誰、同一則訊息只回答一次、保存訊息與稽核紀錄 | 模型與工具的細節 |
 | `internal/service/access` | 申請的狀態、向 ITSM 查風險與主管、主管的決定、開通、重試與到期 | 判斷模型說的話 |
 | `internal/agent` | 問模型、執行工具、再問模型，直到有答案或到達上限 | 用哪個模型、工具做什麼 |
-| `internal/llm` | 模型的介面；`claude` 是正式實作，`fake` 照腳本回答，用於測試 | |
+| `internal/llm` | 模型的介面與對話的共用格式。每種 API 一個轉接套件：`claude`、`openai`；`provider` 依設定選一個；`fake` 照腳本回答，用於測試 | 執行工具、判斷權限 |
 | `internal/tool` | 工具的介面與輸入檢查；`itsmtool` 是 ITSM 的查詢工具，`accesstool` 是申請權限的工具 | 判斷員工是誰 |
 
 迴圈是自己寫的，沒有使用 agent 框架，所以每一步都能加上檢查、上限與紀錄。
@@ -88,7 +91,7 @@ sequenceDiagram
     actor E as 員工
     participant A as Agent
     participant D as PostgreSQL
-    participant C as Claude
+    participant C as 模型
     participant I as ITSM
     E->>A: 訊息 + JWT + Idempotency-Key
     A->>D: 交易：鎖定「這位員工的」對話，檢查 key 與上限，建立 run
@@ -318,14 +321,35 @@ stateDiagram-v2
 
 失敗後要再試一次，請換一個新的 `Idempotency-Key`；沿用舊的 key 只會得到同一個失敗結果。
 
-## 呼叫 Claude 的方式
+## 呼叫模型的方式
 
-- 使用 Anthropic 官方的 Go SDK，預設模型是 Claude Opus 5.6，可以用設定更換。第 5 步會用評測比較不同模型的正確率、延遲與成本。
-- Opus 5.6 要求資料保留 30 天。這個專案只有假資料。
+用哪個模型只由設定決定，其他程式碼都只認得 `llm.Model` 這個介面。預設是 Claude 最便宜的 `claude-haiku-5-5`，第 5 步會用評測比較不同模型的正確率、延遲與成本。
+
+| `MODEL_PROVIDER` | API 與 SDK | 可以用的模型 |
+|---|---|---|
+| `claude`（預設） | Messages API，`anthropic-sdk-go` | Claude |
+| `openai` | Chat Completions，`openai-go` | OpenAI，以及提供相同 API 的服務，例如 Gemini 與本機的 Ollama，由 `OPENAI_BASE_URL` 決定 |
+
+OpenAI 自己的新模型在 Chat Completions 上呼叫工具時有限制，而這個 agent 每次都帶著工具（[OpenAI 文件](https://developers.openai.com/api/docs/guides/migrate-to-responses)）：
+
+- GPT-5.4 以後的模型要設定 `MODEL_EFFORT=none`，也就是不思考。用預設的 `medium` 時，每則訊息都會是 `ModelFailed`。
+- 部分 GPT-6 模型（例如 GPT-6 Astra、GPT-6.1 Sol）完全不能在這裡呼叫工具，所以不能用。要支援它們，需要另外寫一個 Responses API 的轉接套件。
+
+目前兩種都只用假的 API 測試過，還沒有用真的模型實測。
+
+- **共用格式**：對話以 `text`、`tool_use`、`tool_result` 三種區塊保存。停止原因、拒絕回答與 token 用量也轉成同一種說法，所以迴圈不需要知道是哪一家。兩個轉接套件都要通過同一組測試。
+- **可以中途換模型**：舊對話換了模型仍能繼續。各家私有的內容（例如思考的簽章）只送回給產生它的模型。
+- **不會自動改用另一家**：某一家失敗時，這次回答就是失敗。對話內容不會在沒有人決定的情況下送到另一家公司。
+- **權限不受影響**：身分、權限與審核都在模型之外，換成任何模型都一樣。
+- **金鑰不走明文**：有金鑰時只接受 HTTPS 的位置。本機的 Ollama 使用 HTTP，不需要設定金鑰。
+
+使用 Claude 時：
+
 - 模型的每則回覆都原封不動保存並送回，因為其中的思考內容帶有簽章，改過就會被拒絕。所以 `messages.content` 用 `JSON` 而不是會重排欄位的 `JSONB`。
 - 改版若更動了系統提示或工具，舊對話裡的思考內容會失效。請求設定為丟棄這些內容，讓舊對話可以繼續。
 - 系統提示、工具清單與對話都啟用 prompt cache，降低重複輸入的費用。
-- 安全機制誤擋一般問題時，由 Anthropic 建議的備援模型接手（server-side fallback，beta）。
+- Opus 與 Sonnet 的安全機制誤擋一般問題時，由 Anthropic 建議的另一個 Claude 模型接手（server-side fallback，beta）。Haiku 不支援，會直接回報 `Refused`。
+- 改用 Opus 5.6 時，Anthropic 會保留資料 30 天。這個專案只有假資料。
 
 ## 資料表
 
@@ -412,9 +436,12 @@ erDiagram
 
 | 環境變數 | 預設 | 用途 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | 無 | Claude 的金鑰。直接用 `go run` 執行時，也可以改用 `ant auth login` 登入 |
-| `MODEL_NAME` | `claude-opus-5-6` | 模型 |
-| `MODEL_EFFORT` | `medium` | 思考的多寡：`low`、`medium`、`high`、`xhigh`、`max` |
+| `MODEL_PROVIDER` | `claude` | 模型的 API：`claude` 或 `openai` |
+| `MODEL_NAME` | `claude-haiku-5-5` | 模型 |
+| `MODEL_EFFORT` | `medium` | 思考的多寡：`low`、`medium`、`high`、`xhigh`、`max`。`openai` 另有 `none`、`minimal`。模型不支援這項設定時用 `default`，也就是不送出。OpenAI 的 GPT-5.4 以後要用 `none` |
+| `ANTHROPIC_API_KEY` | 無 | `claude` 的金鑰。直接用 `go run` 執行時，也可以改用 `ant auth login` 登入 |
+| `OPENAI_API_KEY` | 無 | `openai` 的金鑰。Ollama 不需要 |
+| `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/`；容器裡的 agent 連本機的 Ollama 是 `http://host.docker.internal:11434/v1/`，在 Linux 上還要用 `OLLAMA_HOST` 讓 Ollama 接受容器的連線 |
 | `MODEL_MAX_TOKENS` | `16000` | 一次模型呼叫的輸出上限，包含思考 |
 | `RUN_TIMEOUT` | `2m` | 一次回答的時限 |
 | `ITSM_URL` | `http://itsm:8080` | ITSM 服務的位置 |

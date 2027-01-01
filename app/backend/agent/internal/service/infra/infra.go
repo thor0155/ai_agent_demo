@@ -8,7 +8,7 @@ import (
 	"aiagentdemo/agent/internal/client/itsm"
 	"aiagentdemo/agent/internal/config"
 	"aiagentdemo/agent/internal/llm"
-	"aiagentdemo/agent/internal/llm/claude"
+	"aiagentdemo/agent/internal/llm/provider"
 	"aiagentdemo/agent/internal/service/access"
 	"aiagentdemo/agent/internal/tool"
 	"aiagentdemo/agent/internal/tool/accesstool"
@@ -67,7 +67,7 @@ func ProvideTools(c *itsm.Client, a *access.Service) (*tool.Set, error) {
 }
 
 func ProvideModel(cfg *config.Config, log *zap.Logger) (llm.Model, error) {
-	return claude.New(cfg.Model, log)
+	return provider.New(cfg.Model, log)
 }
 
 func ProvideLoop(m llm.Model, tools *tool.Set, log *zap.Logger) *agent.Loop {
