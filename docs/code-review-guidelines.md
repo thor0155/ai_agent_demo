@@ -46,7 +46,9 @@ mention it as a finding.
 - `app/docker-compose.yaml` (includes `app/compose/*.yaml`): the local stack.
 - `README.md`: status, design rules, API and layout; `docs/agent.md` and
   `docs/itsm.md`: how each service works, with flow charts. Code that
-  contradicts them needs them updated.
+  contradicts them needs them updated. Every other document in `docs/` is
+  also in Traditional Chinese (`.zh-TW.md`): a change to one needs the same
+  in the other. `README.md` and this file are in English only.
 
 ## How to review
 
