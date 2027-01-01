@@ -6,7 +6,7 @@ require (
 	github.com/cockroachdb/errors v1.14.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/stretchr/testify v1.12.1
-	github.com/thor0155/go-framework v0.10.0
+	github.com/thor0155/go-framework v0.11.0
 )
 
 require (
