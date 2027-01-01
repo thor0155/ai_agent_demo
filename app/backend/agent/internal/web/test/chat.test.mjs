@@ -61,7 +61,8 @@ async function open(...replies) {
   const elements = new Map();
   const $ = (id) => elements.get(id) ?? elements.set(id, new Element()).get(id);
   const keys = [];
-  const page = { created: 0, reads: 0, offline: false, expired: false };
+  const options = replies[0]?.slow ? replies.shift() : {};
+  const page = { created: 0, reads: 0, slow: null, offline: false, expired: false, ...options };
   Object.assign(globalThis, {
     document: { getElementById: $, createElement: () => new Element(), querySelectorAll: () => [], addEventListener() {}, hidden: false },
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
@@ -72,6 +73,7 @@ async function open(...replies) {
       if (page.offline) throw new TypeError('offline');
       if (page.expired) return refused(401, 'Unauthorized')();
       if (method === 'GET' && url.includes('/requests')) page.reads++;
+      if (method === 'GET' && url.includes('/messages')) await page.slow;
       if (method === 'GET') return json(200, { data: [], page: { total: 0 } });
       if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
       if (url.endsWith('/conversations')) return page.created++, json(201, { data: { id: 7 } });
@@ -205,6 +207,32 @@ test('a message that waits for another try outlives the sign-in, next to what is
   assert.equal(later.$('text').value, 'half written');
   await later.retry();
   assert.equal(later.keys[0], p.keys[0]);
+});
+
+test('loading earlier messages keeps the one that waits for another try', async () => {
+  const p = await open(cut, refused(429, 'TooManyRequests'), answered);
+  await p.send('waiting');
+  await p.idle();
+  await p.$('earlier').fire('click');
+  assert.ok(p.shows('waiting'));
+  await p.retry();
+  assert.equal(distinct(p.keys), 1);
+});
+
+test('an unsettled message does not follow into another conversation', async () => {
+  const p = await open(answered, refused(401, 'Unauthorized'));
+  await p.send('first');
+  await p.idle();
+  await p.send('unsent');
+  await p.idle();
+  signIn(p.store, 'e');
+  let arrive;
+  const later = await open({ slow: new Promise((r) => { arrive = r; }) });
+  assert.ok(later.shows('unsent'), 'there at once');
+  await later.$('new').fire('click');
+  arrive();
+  await new Promise((r) => { realTimeout(r, 30); });
+  assert.equal(later.$('turns').childElementCount, 0);
 });
 
 test('an answered message is not offered again', async () => {

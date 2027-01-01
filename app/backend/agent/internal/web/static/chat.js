@@ -15,7 +15,9 @@ const OUTCOMES = { ok: '完成', refused: '未通過檢查', error: '失敗' };
 let current = null; // the conversation's ID; null until the first message
 let shown = { messages: 1, requests: 1, conversations: 1 }; // pages
 let answering = null; // the AbortController of the message being answered
-const unsettled = new Map(); // texts by key: sent, but what became of them is not known
+// The messages of this conversation that were sent, but what became of them is
+// not known: texts by key. They belong to it alone, as their keys do.
+const unsettled = new Map();
 
 // ---- One message with its answer ----
 
@@ -234,16 +236,25 @@ const report = (e) => { $('chat-error').textContent = message(e.code); };
 
 const refresh = () => Promise.all([loadConversations(), loadRequests()]).catch(report);
 
+// unsettledTurns offers each of them again, with its key.
+const unsettledTurns = () => [...unsettled].map(([key, text]) => {
+  const turn = new Turn(text);
+  turn.finish({ status: 'failed', error_code: 'Unsettled' }, retry(turn, key));
+  return turn.node;
+});
+
 // open shows a conversation from its newest messages on; null is a new one.
-async function open(id) {
+// messages are its unsettled ones, as draft kept them.
+async function open(id, messages = []) {
   if (answering) return;
   current = id;
   unsettled.clear();
+  for (const [key, text] of messages) unsettled.set(key, text);
   shown.messages = 1;
   $('chat-error').textContent = '';
-  $('turns').replaceChildren();
+  $('turns').replaceChildren(...unsettledTurns());
   $('earlier').hidden = true;
-  $('welcome').hidden = id !== null;
+  $('welcome').hidden = id !== null || unsettled.size > 0;
   for (const b of $('conversations').querySelectorAll('button')) b.removeAttribute('aria-current');
   if (id !== null) {
     await loadMessages().catch(report);
@@ -261,7 +272,7 @@ async function loadMessages() {
     const turn = new Turn(m.text);
     turn.finish(m);
     return turn.node;
-  }));
+  }), ...unsettledTurns());
   $('earlier').hidden = !more;
 }
 
@@ -269,21 +280,6 @@ draft.read = () => {
   const text = $('text').value;
   return text.trim() || unsettled.size ? { text, unsettled: [...unsettled], conversation: current } : null;
 };
-
-// restore goes on where the sign-in expired. What became of an unsettled
-// message is asked with its own key, when the employee wants to.
-async function restore({ text, unsettled: messages, conversation }) {
-  $('text').value = text;
-  if (conversation) await open(conversation);
-  for (const [key, text] of messages) {
-    const turn = new Turn(text);
-    unsettled.set(key, text);
-    turn.finish({ status: 'failed', error_code: 'Unsettled' }, retry(turn, key));
-    $('turns').append(turn.node);
-    $('welcome').hidden = true;
-  }
-  toEnd();
-}
 
 start((unsent) => {
   $('composer').addEventListener('submit', (e) => {
@@ -314,6 +310,9 @@ start((unsent) => {
   $('more-conversations').addEventListener('click', () => { shown.conversations++; loadConversations().catch(report); });
   document.addEventListener('visibilitychange', poll);
   $('text').focus();
-  if (unsent) restore(unsent);
+  if (unsent) {
+    $('text').value = unsent.text;
+    open(unsent.conversation, unsent.unsettled);
+  }
   refresh();
 });

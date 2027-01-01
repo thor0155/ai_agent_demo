@@ -55,7 +55,7 @@ const MESSAGES = {
   OutputLimit: '答案太長，沒有完成。請縮小範圍。',
   Refused: 'AI 拒絕回答這個問題。',
   ModelFailed: '目前無法使用 AI 服務，請稍後再試。',
-  Unsettled: '登入失效前還沒有收到結果。',
+  Unsettled: '這則訊息還沒有收到結果。',
   Interrupted: '回答途中服務中斷。',
 };
 
