@@ -10,16 +10,11 @@ import (
 	"aiagentdemo/agent/internal/llm"
 	"aiagentdemo/agent/internal/model"
 	"aiagentdemo/agent/internal/tool"
-
-	"github.com/cockroachdb/errors"
 )
 
-// The list returns the newest requests, as many as fit: a tool result that is
-// too large is none at all (agent.DefaultLimits).
-const (
-	maxRequests = 30
-	maxBytes    = 48 << 10
-)
+// The list returns the newest requests, at most this many, and fewer when they
+// are long.
+const maxRequests = 30
 
 // Requests is service/access as the tools use it.
 type Requests interface {
@@ -59,23 +54,8 @@ func New(s Requests) []tool.Tool {
 			if err != nil {
 				return nil, err
 			}
-			items, err = newest(items)
+			items, _, err = tool.Newest(items)
 			return list{Items: items, Truncated: total > int64(len(items))}, err
 		}),
 	}
-}
-
-// newest returns the first items that together stay within maxBytes.
-func newest(items []model.AccessRequest) ([]model.AccessRequest, error) {
-	size := 0
-	for i := range items {
-		b, err := json.Marshal(items[i])
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-		if size += len(b); size > maxBytes {
-			return items[:i], nil
-		}
-	}
-	return items, nil
 }

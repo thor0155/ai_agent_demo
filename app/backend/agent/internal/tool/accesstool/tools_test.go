@@ -34,6 +34,8 @@ func requests(n int, text string) []model.AccessRequest {
 
 // However long the texts are, the employee learns about the newest requests.
 func TestTheListFitsIntoAToolResult(t *testing.T) {
+	smallest, err := agent.LimitsFor(32768)
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		text      string
 		total     int64
@@ -49,7 +51,7 @@ func TestTheListFitsIntoAToolResult(t *testing.T) {
 		l, _ := set.Find("list_my_access_requests")
 		out, err := l.Run(context.Background(), tool.Caller{}, json.RawMessage(`{}`))
 		require.NoError(t, err)
-		assert.Less(t, len(out), agent.DefaultLimits.ToolResult)
+		assert.Less(t, 2*len(out), smallest.ToolResults, "two of them, with the smallest model")
 		var got list
 		require.NoError(t, json.Unmarshal(out, &got))
 		assert.Equal(t, tc.truncated, got.Truncated)

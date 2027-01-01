@@ -124,7 +124,7 @@ func TestToolProblemsAreToldToTheModel(t *testing.T) {
 		assert.NotContains(t, r.Content, "hunter2")
 	}
 	for id, want := range map[string][2]string{"1": {"error", "ToolFailed"}, "2": {"error", "ToolFailed"}, "3": {"error", "ToolFailed"},
-		"4": {"error", "ResultTooLarge"}, "5": {"refused", "UnknownTool"}} {
+		"4": {"ok", "ResultTooLarge"}, "5": {"refused", "UnknownTool"}} {
 		assert.Equal(t, want, [2]string{string(tr.records[id].Outcome), tr.records[id].Code}, id)
 	}
 }
@@ -132,16 +132,32 @@ func TestToolProblemsAreToldToTheModel(t *testing.T) {
 // Tool results together must leave the conversation in the model's context.
 func TestToolResultsTogether(t *testing.T) {
 	var ran atomic.Int32
-	long := simple("long", func(context.Context) (any, error) { ran.Add(1); return strings.Repeat("x", 900), nil })
+	text := func(name string, n int) tool.Tool {
+		return simple(name, func(context.Context) (any, error) { ran.Add(1); return strings.Repeat("x", n-2), nil })
+	}
 	tr := &trace{}
 	_, err := run(t, context.Background(), fake.New(
-		fake.Use(fake.Call("1", "long", `{}`), fake.Call("2", "long", `{}`)), fake.Use(fake.Call("3", "long", `{}`)),
-		fake.Use(fake.Call("4", "long", `{}`)), fake.Say("done")), tr, long)
+		fake.Use(fake.Call("1", "long", `{}`), fake.Call("2", "medium", `{}`)), fake.Use(fake.Call("3", "long", `{}`)),
+		fake.Use(fake.Call("4", "short", `{}`)), fake.Say("done")), tr, text("long", 900), text("medium", 600), text("short", 100))
 	require.NoError(t, err)
-	assert.Equal(t, OutcomeOK, tr.records["2"].Outcome)
-	assert.Equal(t, "ResultTooLarge", tr.records["3"].Code)
-	assert.Equal(t, "TooManyToolCalls", tr.records["4"].Code)
-	assert.EqualValues(t, 3, ran.Load(), "nothing runs that the model could not read")
+	assert.Equal(t, []string{"ok", "ok", "ok ResultTooLarge", "ok"}, outcomes(tr, "1", "2", "3", "4"), "a result that is not shown takes no room")
+
+	ran.Store(0)
+	tr = &trace{}
+	_, err = run(t, context.Background(), fake.New(
+		fake.Use(fake.Call("1", "long", `{}`)), fake.Use(fake.Call("2", "long", `{}`)), fake.Use(fake.Call("3", "writes", `{}`)),
+		fake.Say("done")), tr, text("long", 900), text("writes", 50))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ok", "ok", "refused TooManyToolCalls"}, outcomes(tr, "1", "2", "3"))
+	assert.EqualValues(t, 2, ran.Load(), "nothing is changed that the model may not read about")
+}
+
+func outcomes(tr *trace, ids ...string) []string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, strings.TrimSpace(string(tr.records[id].Outcome)+" "+tr.records[id].Code))
+	}
+	return out
 }
 
 func TestLimitsFor(t *testing.T) {

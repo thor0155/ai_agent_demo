@@ -15,8 +15,7 @@ import (
 	"github.com/thor0155/go-framework/tracing"
 )
 
-// The most entries the lists return. Even with the longest titles and reasons
-// they fit into one tool result (agent.DefaultLimits).
+// The most entries the lists return.
 const (
 	MaxTickets        = 50
 	MaxAccessRequests = 30

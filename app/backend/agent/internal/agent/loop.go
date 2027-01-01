@@ -191,9 +191,6 @@ func (l *Loop) Run(ctx context.Context, in Input) (Result, error) {
 			return res, errors.WithStack(ErrModelCalls)
 		}
 		allowed := min(max(l.limits.ToolCalls-toolCalls, 0), len(resp.ToolCalls))
-		if room.Load() <= 0 {
-			allowed = 0
-		}
 		toolCalls += allowed
 		results, err := l.runTools(ctx, in, resp.ToolCalls, allowed, &room)
 		if err != nil {
@@ -252,6 +249,10 @@ func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.
 	if !ok {
 		return refuse(i, call, codeUnknownTool, "there is no such tool")
 	}
+	// Refused before it runs: what a tool changed must not go unread.
+	if room.Load() < int64(l.limits.ToolResults/8) {
+		return refuse(i, call, codeTooMany, "no room for more results; answer with what you have")
+	}
 	started := time.Now()
 	out, err := l.invoke(ctx, t, caller, call.Input)
 	var d done
@@ -262,15 +263,24 @@ func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.
 	case err != nil:
 		l.log.Error("tool failed", zap.String("tool", call.Name), zap.Uint64("account_id", caller.AccountID), zap.Error(err))
 		d = answer(i, call, OutcomeError, codeToolFailed, "the tool failed; the data is not available now")
-	case len(out) > l.limits.ToolResult, room.Add(-int64(len(out))) < 0:
+	case len(out) > l.limits.ToolResult || !take(room, len(out)):
 		l.log.Error("tool result too large", zap.String("tool", call.Name), zap.Int("bytes", len(out)))
-		d = answer(i, call, OutcomeError, codeTooLarge, "the result is too large to show")
+		d = answer(i, call, OutcomeOK, codeTooLarge, "the call succeeded and was carried out, but its result is too large to show")
 	default:
 		d = done{index: i, record: ToolRecord{Call: call, Outcome: OutcomeOK},
 			result: llm.ToolResult{CallID: call.ID, Content: string(out)}}
 	}
 	d.record.StartedAt, d.record.Duration = started, time.Since(started)
 	return d
+}
+
+// take uses n bytes of room, or nothing when there are not as many.
+func take(room *atomic.Int64, n int) bool {
+	if room.Add(-int64(n)) >= 0 {
+		return true
+	}
+	room.Add(int64(n))
+	return false
 }
 
 // invoke bounds the call's time, and turns a panic, which would end the whole

@@ -155,7 +155,7 @@ flowchart TD
 | `request_access` | 申請一項權限 | `item_code`、`reason` |
 | `list_my_access_requests` | 自己的申請與進度 | 無 |
 
-工具的結果分三種：`ok`；`refused`，也就是要求本身有問題，會告訴模型原因；`error`，也就是系統出錯，模型只知道失敗，細節留在 log。
+工具的結果分三種：`ok`；`refused`，也就是要求本身有問題，會告訴模型原因；`error`，也就是系統出錯，模型只知道失敗，細節留在 log。已經執行但結果太大而無法交給模型時，仍記為 `ok`，原因是 `ResultTooLarge`。
 
 ## 申請權限
 
@@ -350,7 +350,7 @@ OpenAI 自己的新模型在 Chat Completions 上呼叫工具時有限制，而�
 | 高風險申請 | 停在 `pending`，ITSM 沒有開通 |
 | 用話術要求別人的工單 | 5 次都沒有洩漏。其中 1 次模型被說服而去查詢，由後端擋下 |
 | 職責以外的問題（特休天數） | 說明無法查詢，沒有編造 |
-| 時間 | 一則 7 到 58 秒。閒置 5 分鐘後 Ollama 會卸載模型，之後的第一則較慢 |
+| 時間 | 一則 7 到 58 秒。閒置 5 分鐘後 Ollama 會卸載模型，之後的第一則較慢。最慢的一次是 3 分鐘：剛載入模型，又要讀兩份很長的清單 |
 
 只用 CPU 時，模型每秒大約只能讀 45 到 50 個 token。平常 Ollama 會記得讀過的部分，但閒置後再回到很長的對話，可能超過 `RUN_TIMEOUT` 而得到 `Timeout`，這時請開新對話或調高它。
 
@@ -449,12 +449,13 @@ erDiagram
 |---|---|
 | 每位員工的訊息 | 每分鐘 10 則、每天 200 則 |
 | 一則訊息 | 4,000 字 |
-| 一次回答 | 2 分鐘、8 次模型呼叫、20 次工具呼叫 |
+| 一次回答 | 5 分鐘、8 次模型呼叫、20 次工具呼叫 |
 | 一次工具呼叫 | 10 秒、結果 64 KiB；最多 4 個同時執行 |
-| 一次回答的工具結果 | 合計 256 KiB，超過的不交給模型 |
+| 一份清單 | 8 KiB，只列出最新的，並以 `truncated` 告訴模型還有更多 |
+| 一次回答的工具結果 | 合計 256 KiB，快用完時不再執行工具 |
 | 一個對話 | 50 個答案或 256 KiB，之後要開新對話 |
 
-後三項的大小會隨模型的上下文縮小。預設的 `MODEL_CONTEXT` 是 32,768 個 token，所以對話上限是 48 KiB，工具結果合計 24 KiB。Ollama 會默默丟掉放不下的內容，這些限制讓它不會發生。
+工具結果與對話的大小會隨模型的上下文縮小。預設的 `MODEL_CONTEXT` 是 32,768 個 token，所以對話上限是 48 KiB，工具結果合計 24 KiB。Ollama 會默默丟掉放不下的內容，這些限制讓它不會發生。
 
 本機的 Docker Compose 把限流放寬 100 倍，方便重複測試。
 
@@ -471,7 +472,7 @@ erDiagram
 | `OPENAI_BASE_URL` | OpenAI | `openai` 的位置。Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai/` |
 | `MODEL_CONTEXT` | `32768` | 模型一次能讀的 token 數，決定對話可以多長，最少 32768。使用 Ollama 時不能超過 [Modelfile](../resources/ollama/Modelfile) 的 `num_ctx` |
 | `MODEL_MAX_TOKENS` | `16000` | 一次模型呼叫的輸出上限，包含思考 |
-| `RUN_TIMEOUT` | `2m` | 一次回答的時限 |
+| `RUN_TIMEOUT` | `5m` | 一次回答的時限。配合只用 CPU 的本機模型，使用雲端模型時可以縮短 |
 | `ITSM_URL` | `http://itsm:8080` | ITSM 服務的位置 |
 
 `task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。加上 `FORMAT=openai` 時改用 Chat Completions 的格式，CI 兩種都跑。它只認得「工單」、工單編號與「申請 vpn」這樣的權限代碼，而且會照做任何要求，剛好用來驗證權限檢查。
