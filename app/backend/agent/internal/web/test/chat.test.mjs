@@ -61,7 +61,7 @@ async function open(...replies) {
   const elements = new Map();
   const $ = (id) => elements.get(id) ?? elements.set(id, new Element()).get(id);
   const keys = [];
-  const page = { created: 0 };
+  const page = { created: 0, reads: 0, offline: false, expired: false };
   Object.assign(globalThis, {
     document: { getElementById: $, createElement: () => new Element(), querySelectorAll: () => [], addEventListener() {}, hidden: false },
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
@@ -69,6 +69,9 @@ async function open(...replies) {
     addEventListener() {},
     setTimeout: (fn, ms) => realTimeout(fn, ms / 500), // the waits between attempts
     fetch: async (url, { method, headers, signal }) => {
+      if (page.offline) throw new TypeError('offline');
+      if (page.expired) return refused(401, 'Unauthorized')();
+      if (method === 'GET' && url.includes('/requests')) page.reads++;
       if (method === 'GET') return json(200, { data: [], page: { total: 0 } });
       if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
       if (url.endsWith('/conversations')) return page.created++, json(201, { data: { id: 7 } });
@@ -85,7 +88,7 @@ async function open(...replies) {
     }
     assert.fail(`${what}; the page shows: ${$('turns').textContent}`);
   };
-  const idle = () => until('still answering', () => $('stop').hidden === true);
+  const idle = () => until('still answering', () => $('stop').hidden !== false);
   return Object.assign(page, {
     $, keys, store, until, idle,
     shows: (text) => $('turns').textContent.includes(text),
@@ -170,20 +173,58 @@ const signIn = (store, email) => {
   storage = store;
 };
 
-test('a message that meets an expired sign-in waits for the same account', async () => {
-  const p = await open(answered, refused(401, 'Unauthorized'));
+test('a message that meets an expired sign-in is offered again, with its key', async () => {
+  const p = await open(answered, cut, refused(401, 'Unauthorized'));
   await p.send('first');
   await p.idle();
   await p.send('unsent');
   await p.idle();
   assert.equal(p.store.has('session'), false);
   signIn(p.store, 'e');
-  const again = await open(answered);
-  assert.equal(again.$('text').value, 'unsent');
+  const later = await open(answered);
+  await later.until('not offered', () => later.shows('unsent'));
   assert.equal(p.store.has('draft'), false);
-  await again.send('unsent');
-  await again.idle();
-  assert.equal(again.created, 0, 'it goes on in the same conversation');
+  await later.retry();
+  assert.equal(later.keys[0], p.keys[2]);
+  assert.equal(later.created, 0, 'it goes on in the same conversation');
+  assert.ok(later.shows('the answer'));
+});
+
+test('a message that waits for another try outlives the sign-in, next to what is being written', async () => {
+  const limit = refused(429, 'TooManyRequests');
+  const p = await open(cut, limit);
+  await p.send('waiting');
+  await p.idle();
+  p.$('text').value = 'half written';
+  p.expired = true;
+  p.$('refresh').fire('click');
+  await p.until('still signed in', () => !p.store.has('session'));
+  signIn(p.store, 'e');
+  const later = await open(answered);
+  await later.until('not offered', () => later.shows('waiting'));
+  assert.equal(later.$('text').value, 'half written');
+  await later.retry();
+  assert.equal(later.keys[0], p.keys[0]);
+});
+
+test('an answered message is not offered again', async () => {
+  const p = await open(answered);
+  await p.send('hi');
+  await p.idle();
+  p.expired = true;
+  p.$('refresh').fire('click');
+  await p.until('still signed in', () => !p.store.has('session'));
+  assert.equal(p.store.has('draft'), false);
+});
+
+test('the requests are read again after a failure', async () => {
+  const p = await open();
+  p.offline = true;
+  p.$('refresh').fire('click');
+  await p.until('no failure', () => p.$('chat-error').textContent !== '');
+  p.offline = false;
+  const before = p.reads;
+  await p.until('not read again', () => p.reads > before);
 });
 
 test('another account does not get the draft', async () => {
@@ -193,6 +234,7 @@ test('another account does not get the draft', async () => {
   signIn(p.store, 'other');
   const other = await open();
   assert.equal(other.$('text').value, '');
+  assert.ok(!other.shows('unsent'));
   assert.equal(p.store.has('draft'), false);
 });
 

@@ -15,7 +15,7 @@ const OUTCOMES = { ok: '完成', refused: '未通過檢查', error: '失敗' };
 let current = null; // the conversation's ID; null until the first message
 let shown = { messages: 1, requests: 1, conversations: 1 }; // pages
 let answering = null; // the AbortController of the message being answered
-let sending = ''; // the message that the server has not accepted yet
+const unsettled = new Map(); // texts by key: sent, but what became of them is not known
 
 // ---- One message with its answer ----
 
@@ -92,14 +92,14 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 
 // Nobody knows yet what became of the message: only the same key can tell.
 // A message in progress may be this one, sent before the connection broke.
-const unsettled = (e) => !(e instanceof ApiError) || e.status === 0 || e.status >= 500 || e.code === 'RunInProgress';
+const unclear = (e) => !(e instanceof ApiError) || e.status === 0 || e.status >= 500 || e.code === 'RunInProgress';
 
 async function again(fn, signal) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
-      if (signal.aborted || attempt === 3 || !unsettled(e)) throw e;
+      if (signal.aborted || attempt === 3 || !unclear(e)) throw e;
       await sleep(attempt * 1000, signal);
     }
   }
@@ -109,7 +109,6 @@ async function again(fn, signal) {
 async function stream(turn, key, signal) {
   turn.reset();
   const res = await request(`/conversations/${current}/messages`, { method: 'POST', key, body: { text: turn.text }, signal });
-  sending = '';
   for await (const { name, data } of events(res)) {
     const follow = atEnd();
     if (name === 'text') turn.write(data.text);
@@ -130,6 +129,14 @@ function setAnswering(controller) {
   }
 }
 
+// retry is what the button on a message does: it sends it once more: with its key,
+// or as a new message without one.
+const retry = (turn, key) => () => {
+  if (answering) return;
+  turn.node.remove();
+  ask(turn.text, key);
+};
+
 // ask sends text. key is given only to ask again about a message whose
 // outcome is not known.
 async function ask(text, key = newKey()) {
@@ -137,18 +144,13 @@ async function ask(text, key = newKey()) {
   const controller = new AbortController();
   const { signal } = controller;
   const turn = new Turn(text);
-  sending = text;
+  unsettled.set(key, text);
   $('chat-error').textContent = '';
   $('welcome').hidden = true;
   $('turns').append(turn.node);
   setAnswering(controller);
   turn.reset();
   toEnd();
-  const retry = (k) => () => {
-    if (answering) return;
-    turn.node.remove();
-    ask(text, k);
-  };
   try {
     if (!current) {
       const title = [...text.replace(/\s+/g, ' ')].slice(0, 40).join('');
@@ -159,24 +161,29 @@ async function ask(text, key = newKey()) {
     if (run.status === 'canceled') {
       // an earlier attempt, stopped or cut off: it has ended, so a new one
       // does not answer twice
+      unsettled.delete(key);
       key = newKey();
+      unsettled.set(key, text);
       run = await again(() => stream(turn, key, signal), signal);
     }
-    turn.finish(run, retry()); // it has ended: another try is a new message
+    unsettled.delete(key);
+    turn.finish(run, retry(turn)); // it has ended: another try is a new message
     announce(run.status === 'completed' ? '已回答。' : message(run.error_code));
   } catch (e) {
     if (signal.aborted) {
-      turn.finish({ status: 'canceled', error_code: 'Canceled' }, retry(key)); // the server may have finished it
-    } else if (unsettled(e) || e.code === 'TooManyRequests') { // a limit says nothing about an earlier attempt
-      turn.finish({ status: 'failed', error_code: e.code }, retry(key));
+      turn.finish({ status: 'canceled', error_code: 'Canceled' }, retry(turn, key)); // the server may have finished it
+    } else if (unclear(e) || e.code === 'TooManyRequests') { // a limit says nothing about an earlier attempt
+      turn.finish({ status: 'failed', error_code: e.code }, retry(turn, key));
+    } else if (e.status === 401) { // the page loads again and offers it, see draft
+      turn.finish({ status: 'failed', error_code: 'Unsettled' });
     } else { // refused before it began: back to the editor
+      unsettled.delete(key);
       turn.node.remove();
       $('welcome').hidden = $('turns').childElementCount > 0;
       if (!$('text').value) $('text').value = text;
       $('chat-error').textContent = message(e.code);
     }
   } finally {
-    sending = '';
     setAnswering(null);
     toEnd();
     await refresh();
@@ -202,6 +209,7 @@ let polling;
 
 async function loadRequests() {
   clearTimeout(polling);
+  polling = setTimeout(poll, 15000); // first, so that a failure does not end it
   const { items, more } = await pages('/requests', shown.requests);
   $('requests').replaceChildren(...items.map((r) => el('li', '',
     el('div', 'bar', el('strong', '', r.item_name), statusBadge(r.status)),
@@ -211,15 +219,15 @@ async function loadRequests() {
     r.comment ? el('p', 'text', `主管的意見：${r.comment}`) : null)));
   if (!items.length) $('requests').append(el('li', 'muted', '還沒有申請'));
   $('more-requests').hidden = !more;
-  // somebody else moves these on
-  if (items.some((r) => r.status === 'pending' || r.status === 'approved')) polling = setTimeout(poll, 15000);
+  // somebody else moves the open ones on; without any there is nothing to wait for
+  if (!items.some((r) => r.status === 'pending' || r.status === 'approved')) clearTimeout(polling);
 }
 
 function poll() {
   clearTimeout(polling);
   if (document.hidden) return; // goes on when the page is looked at again
   if (answering) return; // ask goes on with it; an expired sign-in found here would cut the answer off
-  loadRequests().catch(() => { polling = setTimeout(poll, 15000); });
+  loadRequests().catch(() => {}); // tries again by itself
 }
 
 const report = (e) => { $('chat-error').textContent = message(e.code); };
@@ -230,6 +238,7 @@ const refresh = () => Promise.all([loadConversations(), loadRequests()]).catch(r
 async function open(id) {
   if (answering) return;
   current = id;
+  unsettled.clear();
   shown.messages = 1;
   $('chat-error').textContent = '';
   $('turns').replaceChildren();
@@ -257,9 +266,24 @@ async function loadMessages() {
 }
 
 draft.read = () => {
-  const text = sending || $('text').value;
-  return text.trim() ? { text, conversation: current } : null;
+  const text = $('text').value;
+  return text.trim() || unsettled.size ? { text, unsettled: [...unsettled], conversation: current } : null;
 };
+
+// restore goes on where the sign-in expired. What became of an unsettled
+// message is asked with its own key, when the employee wants to.
+async function restore({ text, unsettled: messages, conversation }) {
+  $('text').value = text;
+  if (conversation) await open(conversation);
+  for (const [key, text] of messages) {
+    const turn = new Turn(text);
+    unsettled.set(key, text);
+    turn.finish({ status: 'failed', error_code: 'Unsettled' }, retry(turn, key));
+    $('turns').append(turn.node);
+    $('welcome').hidden = true;
+  }
+  toEnd();
+}
 
 start((unsent) => {
   $('composer').addEventListener('submit', (e) => {
@@ -289,8 +313,7 @@ start((unsent) => {
   $('more-requests').addEventListener('click', () => { shown.requests++; loadRequests().catch(report); });
   $('more-conversations').addEventListener('click', () => { shown.conversations++; loadConversations().catch(report); });
   document.addEventListener('visibilitychange', poll);
-  $('text').value = unsent?.text ?? '';
   $('text').focus();
-  if (unsent?.conversation) open(unsent.conversation);
+  if (unsent) restore(unsent);
   refresh();
 });
