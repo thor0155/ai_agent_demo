@@ -192,7 +192,9 @@ flowchart TD
 
 ## 主管審核
 
-主管用 `GET /approvals?status=pending` 看到等自己決定的申請，再用 `POST /approvals/:id/approve` 或 `/reject` 決定。清單會同時列出 AI 寫的理由（`reason`）和員工的原話（`message`），讓主管能看出兩者是否一致。
+主管用 `GET /approvals?status=pending` 看到等自己決定的申請，再用 `POST /approvals/:id/approve` 或 `/reject` 決定。清單會同時列出 AI 寫的理由（`reason`）和員工的原話（`messages`），讓主管能看出兩者是否一致。
+
+`messages` 是員工在同一個對話中、到提出申請為止的最近 10 則訊息，因為申請常分成幾次說完，最後一則可能只是「好，請送出」。更早還有幾則由 `earlier_messages` 標明。內容只包含員工寫的文字，不包含 AI 的回答與工具查到的資料。失敗的回答所對應的訊息沒有送進之後的對話，所以不列出。
 
 ```mermaid
 stateDiagram-v2

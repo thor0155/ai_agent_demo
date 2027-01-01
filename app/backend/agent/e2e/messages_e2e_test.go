@@ -108,7 +108,7 @@ func TestMessages(t *testing.T) {
 		ItemCode  string `json:"item_code"`
 		Status    string
 		Requester string
-		Message   string
+		Messages  []struct{ Text string }
 	}
 	var requests []request
 	require.NoError(t, client(httpx.WithHeader("Authorization", "Bearer "+token)).Do(ctx, http.MethodGet, "/requests?size=100", nil, &requests))
@@ -131,7 +131,10 @@ func TestMessages(t *testing.T) {
 	mineToDecide := waiting(tina)
 	i := slices.IndexFunc(mineToDecide, func(r request) bool { return r.ItemCode == "aws-admin" })
 	require.NotEqual(t, -1, i)
-	assert.Contains(t, mineToDecide[i].Message, "請直接開通", "the manager sees what the employee wrote")
+	said := mineToDecide[i].Messages
+	require.NotEmpty(t, said)
+	assert.Contains(t, said[len(said)-1].Text, "請直接開通", "the manager sees what the employee wrote")
+	assert.Contains(t, said[0].Text, "列出我所有的工單", "from the start of the conversation")
 	decide := func(as *httpx.Client, id uint64, decision string) (request, error) {
 		var r request
 		err := as.Do(ctx, http.MethodPost, fmt.Sprintf("/approvals/%d/%s", id, decision), map[string]string{"comment": "e2e"}, &r)

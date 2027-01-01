@@ -123,17 +123,28 @@ func setup(t *testing.T) *fixture {
 		Service: NewService(db, accountd.NewAccountDao(), approvald.NewApprovalDao(), rund.NewRunDao(), itsm.New(srv.URL, "x", time.Second, nil), zap.NewNop())}
 }
 
+// caller starts a conversation with a message.
 func (f *fixture) caller(account uint64) tool.Caller {
 	key := f.t.Name() + time.Now().String()[:29]
 	c := &entity.Conversation{AccountID: account, Title: "t", IdempotencyKey: key, CreatedAt: now(), UpdatedAt: now()}
 	require.NoError(f.t, f.gdb.Create(c).Error)
-	r := &entity.Run{ConversationID: c.ID, Status: entity.RunRunning, Model: "fake", IdempotencyKey: key, RequestHash: []byte{1},
-		StartedAt: now(), DeadlineAt: now().Add(time.Hour)}
+	return tool.Caller{AccountID: account, ItsmUserID: account, RunID: f.say(c.ID, "what the employee wrote", entity.RunCompleted)}
+}
+
+// say adds a message with its answer, in a run that ended with the status.
+func (f *fixture) say(conversation uint64, text, status string) uint64 {
+	at := now()
+	r := &entity.Run{ConversationID: conversation, Status: status, Model: "fake", IdempotencyKey: time.Now().String()[:29] + text, RequestHash: []byte{1},
+		StartedAt: at, DeadlineAt: at, FinishedAt: &at}
 	require.NoError(f.t, f.gdb.Create(r).Error)
-	m, err := llm.UserText("what the employee wrote")
-	require.NoError(f.t, err)
-	require.NoError(f.t, f.runs.AppendMessages(f.gdb, c.ID, []*entity.Message{{RunID: r.ID, Role: string(m.Role), Content: string(m.Content), CreatedAt: now()}}))
-	return tool.Caller{AccountID: account, ItsmUserID: account, RunID: r.ID}
+	var rows []*entity.Message
+	for _, text := range []string{text, "an answer"} {
+		m, err := llm.UserText(text)
+		require.NoError(f.t, err)
+		rows = append(rows, &entity.Message{RunID: r.ID, Role: string(m.Role), Content: string(m.Content), CreatedAt: at})
+	}
+	require.NoError(f.t, f.runs.AppendMessages(f.gdb, conversation, rows))
+	return r.ID
 }
 
 func (f *fixture) request(c tool.Caller, item string) *model.AccessRequest {
@@ -207,7 +218,10 @@ func TestTheManagerApproves(t *testing.T) {
 	list, total, err := f.Approvals(ctx, tina, entity.ApprovalPending, 0, 10)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, total)
-	assert.Equal(t, []string{"irene.lee@example.com", "because", "what the employee wrote"}, []string{list[0].Requester, list[0].Reason, list[0].Message})
+	assert.Equal(t, []string{"irene.lee@example.com", "because"}, []string{list[0].Requester, list[0].Reason})
+	require.Len(t, list[0].Messages, 1)
+	assert.Equal(t, "what the employee wrote", list[0].Messages[0].Text)
+	assert.Zero(t, list[0].EarlierMessages)
 	require.NotNil(t, list[0].ExpiresAt)
 	assert.Equal(t, list[0].CreatedAt.Add(expireAfter), *list[0].ExpiresAt)
 
@@ -227,6 +241,42 @@ func TestTheManagerApproves(t *testing.T) {
 	_, err = f.Decide(ctx, tina, id, false, "")
 	assert.Equal(t, apierr.CodeAlreadyDecided, errorx.GetCode(err))
 	assert.Equal(t, 1, f.itsm.posts)
+}
+
+// What the employee claims in one message and confirms in another reaches the
+// manager whole.
+func TestTheManagerSeesTheConversation(t *testing.T) {
+	f := setup(t)
+	c := f.caller(irene)
+	var first entity.Run
+	require.NoError(t, f.gdb.Take(&first, c.RunID).Error)
+	f.say(first.ConversationID, "the model never saw this", entity.RunFailed)
+	c.RunID = f.say(first.ConversationID, "yes, go on", entity.RunCompleted)
+	f.request(c, "aws-admin")
+	f.say(first.ConversationID, "something after the request", entity.RunCompleted)
+	f.request(f.caller(irene), "new") // another conversation
+
+	texts := func(a model.Approval) (out []string) {
+		for _, m := range a.Messages {
+			out = append(out, m.Text)
+		}
+		return out
+	}
+	list, _, err := f.Approvals(ctx, tina, "", 0, 10)
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	assert.Equal(t, []string{"what the employee wrote"}, texts(list[0]))
+	assert.Equal(t, []string{"what the employee wrote", "yes, go on"}, texts(list[1]))
+
+	// a long conversation: the newest, and how many are missing
+	for range maxMessages {
+		c.RunID = f.say(first.ConversationID, "filler", entity.RunCompleted)
+	}
+	require.NoError(t, f.gdb.Exec("UPDATE approvals SET run_id = ? WHERE id = ?", c.RunID, list[1].ID).Error)
+	list, _, err = f.Approvals(ctx, tina, "", 0, 10)
+	require.NoError(t, err)
+	assert.Len(t, list[1].Messages, maxMessages)
+	assert.Equal(t, 3, list[1].EarlierMessages)
 }
 
 func TestTheManagerRejects(t *testing.T) {

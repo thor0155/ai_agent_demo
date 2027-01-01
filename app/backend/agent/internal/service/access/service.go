@@ -31,6 +31,8 @@ import (
 const (
 	// maxText is the longest reason or comment, in characters.
 	maxText = 500
+	// maxMessages is how many of the employee's messages the approver sees.
+	maxMessages = 10
 	// retryAfter is the wait before the second attempt; it is longer than an
 	// attempt takes.
 	retryAfter = 30 * time.Second
@@ -216,7 +218,9 @@ func (s *Service) Decide(ctx context.Context, accountID, id uint64, approve bool
 	return &out[0], nil
 }
 
-// forApprover adds to each request the message that led to it.
+// forApprover adds to each request what the employee wrote before it: the
+// model asks when the reason is missing, so the last message alone may be no
+// more than "yes, go on".
 func (s *Service) forApprover(ctx context.Context, rows []*entity.Approval) ([]model.Approval, error) {
 	out := make([]model.Approval, 0, len(rows)) // empty, never null
 	if len(rows) == 0 {
@@ -226,21 +230,23 @@ func (s *Service) forApprover(ctx context.Context, rows []*entity.Approval) ([]m
 	for _, a := range rows {
 		ids = append(ids, a.RunID)
 	}
-	stored, err := s.runs.Ends(s.db.Session().WithContext(ctx), ids)
+	questions, err := s.runs.Questions(s.db.Session().WithContext(ctx), ids, maxMessages)
 	if err != nil {
 		return nil, err
 	}
-	messages := make(map[uint64]string, len(ids))
-	for _, m := range stored {
-		if _, ok := messages[m.RunID]; ok {
-			continue // the answer; the question came first
-		}
-		if messages[m.RunID], err = llm.Text(llm.Message{Role: llm.Role(m.Role), Content: json.RawMessage(m.Content)}); err != nil {
+	messages, total := make(map[uint64][]model.QuotedMessage, len(ids)), make(map[uint64]int, len(ids))
+	for _, q := range questions {
+		text, err := llm.Text(llm.Message{Role: llm.Role(q.Role), Content: json.RawMessage(q.Content)})
+		if err != nil {
 			return nil, err
 		}
+		messages[q.ForRun] = append(messages[q.ForRun], model.QuotedMessage{Text: text, CreatedAt: q.CreatedAt})
+		total[q.ForRun] = q.Total
 	}
 	for _, a := range rows {
-		out = append(out, model.Approval{AccessRequest: model.NewAccessRequest(a), Requester: a.Account.Email, Message: messages[a.RunID]})
+		shown := messages[a.RunID]
+		out = append(out, model.Approval{AccessRequest: model.NewAccessRequest(a), Requester: a.Account.Email,
+			Messages: shown, EarlierMessages: total[a.RunID] - len(shown)})
 	}
 	return out, nil
 }

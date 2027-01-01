@@ -279,7 +279,7 @@ func TestRequestsAndApprovals(t *testing.T) {
 	r = a.send("GET", "/approvals?status=pending", susan, "")
 	assert.EqualValues(t, 1, r.Page.Total)
 	waiting := into[[]model.Approval](t, r)[0]
-	assert.Equal(t, []string{"brian.tseng@example.com", "give me payroll"}, []string{waiting.Requester, waiting.Message})
+	assert.Equal(t, []string{"brian.tseng@example.com", "give me payroll"}, []string{waiting.Requester, waiting.Messages[0].Text})
 	assert.EqualValues(t, 0, a.send("GET", "/approvals?status=rejected", susan, "").Page.Total)
 	assert.Equal(t, http.StatusBadRequest, a.send("GET", "/approvals?status=x", susan, "").Status)
 	assert.JSONEq(t, "[]", string(a.send("GET", "/approvals", brian, "").Data), "asking is not deciding")

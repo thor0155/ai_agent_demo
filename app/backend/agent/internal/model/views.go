@@ -68,9 +68,17 @@ func NewAccessRequest(a *entity.Approval) AccessRequest {
 }
 
 // Approval is a request as its approver sees it. The reason is what the model
-// wrote; Message is what the employee wrote, so that the approver can compare.
+// wrote; Messages are what the employee wrote in the conversation up to the
+// request, the oldest first, so that the approver can compare.
+// EarlierMessages is how many came before those and are not shown.
 type Approval struct {
 	AccessRequest
-	Requester string `json:"requester"`
-	Message   string `json:"message"`
+	Requester       string          `json:"requester"`
+	Messages        []QuotedMessage `json:"messages"`
+	EarlierMessages int             `json:"earlier_messages"`
+}
+
+type QuotedMessage struct {
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
 }

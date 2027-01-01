@@ -135,7 +135,7 @@ Every call but the sign-in carries the `access_token` as `Authorization: Bearer 
 | GET | `/conversations/:id/messages` | The messages with their answers, the newest first, by page |
 | POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
 | GET | `/requests` | The account's own requests for access with their status, the newest first, by page |
-| GET | `/approvals` | The requests the account decides on as the manager, by `status` and page, with what the employee wrote |
+| GET | `/approvals` | The requests the account decides on as the manager, by `status` and page, with what the employee wrote in the conversation up to the request |
 | POST | `/approvals/:id/approve`, `/approvals/:id/reject` | Decide: `{"comment"}`, which may be empty. The same decision again returns the request as it is; the other one answers 409, and so does an expired request; 404 for anybody but the manager |
 
 ## ITSM API
