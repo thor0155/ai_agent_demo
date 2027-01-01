@@ -249,8 +249,10 @@ func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.
 	if !ok {
 		return refuse(i, call, codeUnknownTool, "there is no such tool")
 	}
-	// Refused before it runs: what a tool changed must not go unread.
-	if room.Load() < int64(l.limits.ToolResults/8) {
+	// Kept free before it runs, whatever runs at the same time: what a tool
+	// changed must not go unread, and its result is smaller than this.
+	reserved := l.limits.ToolResults / 8
+	if !take(room, reserved) {
 		return refuse(i, call, codeTooMany, "no room for more results; answer with what you have")
 	}
 	started := time.Now()
@@ -263,18 +265,22 @@ func (l *Loop) runTool(ctx context.Context, caller tool.Caller, i int, call llm.
 	case err != nil:
 		l.log.Error("tool failed", zap.String("tool", call.Name), zap.Uint64("account_id", caller.AccountID), zap.Error(err))
 		d = answer(i, call, OutcomeError, codeToolFailed, "the tool failed; the data is not available now")
-	case len(out) > l.limits.ToolResult || !take(room, len(out)):
+	case len(out) > l.limits.ToolResult || !take(room, len(out)-reserved):
 		l.log.Error("tool result too large", zap.String("tool", call.Name), zap.Int("bytes", len(out)))
 		d = answer(i, call, OutcomeOK, codeTooLarge, "the call succeeded and was carried out, but its result is too large to show")
 	default:
 		d = done{index: i, record: ToolRecord{Call: call, Outcome: OutcomeOK},
 			result: llm.ToolResult{CallID: call.ID, Content: string(out)}}
 	}
+	if d.result.IsError { // no result took the room
+		take(room, -reserved)
+	}
 	d.record.StartedAt, d.record.Duration = started, time.Since(started)
 	return d
 }
 
-// take uses n bytes of room, or nothing when there are not as many.
+// take uses n bytes of room, or nothing when there are not as many. Less than
+// 0 gives some back.
 func take(room *atomic.Int64, n int) bool {
 	if room.Add(-int64(n)) >= 0 {
 		return true

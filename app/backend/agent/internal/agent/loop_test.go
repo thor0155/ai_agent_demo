@@ -152,6 +152,25 @@ func TestToolResultsTogether(t *testing.T) {
 	assert.EqualValues(t, 2, ran.Load(), "nothing is changed that the model may not read about")
 }
 
+// A call that runs next to others finds the room for its result kept free.
+func TestRoomIsKeptForParallelCalls(t *testing.T) {
+	started, filled := make(chan struct{}), make(chan struct{})
+	text := func(n int) string { return strings.Repeat("x", n-2) }
+	tr := &trace{}
+	_, err := run(t, context.Background(), fake.New(
+		fake.Use(fake.Call("1", "first", `{}`)), fake.Use(fake.Call("2", "fills", `{}`), fake.Call("3", "writes", `{}`)), fake.Say("done")), tr,
+		simple("first", func(context.Context) (any, error) { return text(1000), nil }),
+		simple("fills", func(context.Context) (any, error) { <-started; defer close(filled); return text(900), nil }),
+		simple("writes", func(context.Context) (any, error) {
+			close(started)
+			<-filled
+			time.Sleep(20 * time.Millisecond)
+			return text(200), nil
+		}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ok", "ok ResultTooLarge", "ok"}, outcomes(tr, "1", "2", "3"))
+}
+
 func outcomes(tr *trace, ids ...string) []string {
 	var out []string
 	for _, id := range ids {
