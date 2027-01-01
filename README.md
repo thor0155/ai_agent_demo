@@ -42,7 +42,7 @@ flowchart LR
 
 Each service has its own database and account. The agent reaches IT data only through the ITSM API.
 
-How each service works, with flow charts (in Traditional Chinese):
+How each service works, with flow charts. Each document is also in [Traditional Chinese](docs/agent.zh-TW.md) (`.zh-TW.md`):
 
 - [Setup](docs/setup.md): what to install, where it comes from, Ollama, and how to change to Claude Haiku
 - [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the document search, the web pages, tables, limits
@@ -54,8 +54,8 @@ How each service works, with flow charts (in Traditional Chinese):
 | Use | Choice | Status |
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
-| The agent's model | Qwen 3.5 4B on your own machine with Ollama, free, through OpenAI's Go SDK (`openai-go/v4`). Instead: Claude Haiku 5.5 through Anthropic's (`anthropic-sdk-go/v2`), or OpenAI or Gemini. [Settings](docs/agent.md#設定) choose; OpenAI's newest models have [limits](docs/agent.md#呼叫模型的方式). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ [tried](docs/agent.md#實測結果) with Ollama; the others against stand-in APIs only |
-| Embeddings for document search | Qwen3 Embedding 0.6B on your own machine with Ollama, free, whichever model answers; the vectors go into pgvector. It puts the right section among the first 3 for [21 of 22 questions](docs/agent.md#搜尋品質) | ✅ |
+| The agent's model | Qwen 3.5 4B on your own machine with Ollama, free, through OpenAI's Go SDK (`openai-go/v4`). Instead: Claude Haiku 5.5 through Anthropic's (`anthropic-sdk-go/v2`), or OpenAI or Gemini. [Settings](docs/agent.md#settings) choose; OpenAI's newest models have [limits](docs/agent.md#how-the-model-is-called). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ [tried](docs/agent.md#measured-results) with Ollama; the others against stand-in APIs only |
+| Embeddings for document search | Qwen3 Embedding 0.6B on your own machine with Ollama, free, whichever model answers; the vectors go into pgvector. It puts the right section among the first 3 for [21 of 22 questions](docs/agent.md#search-quality) | ✅ |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.
 
@@ -73,9 +73,9 @@ The ITSM service uses no AI. No model is trained or fine-tuned.
 - Go 1.27.5+
 - [Task](https://taskfile.dev/) 3.x
 - Docker with Compose
-- For real answers, [Ollama](https://ollama.com/download), or a Claude API key ([billed](docs/setup.md#改用-claude-haiku)). Without either, a scripted stand-in runs the whole stack
+- For real answers, [Ollama](https://ollama.com/download), or a Claude API key ([billed](docs/setup.md#using-claude-haiku-instead)). Without either, a scripted stand-in runs the whole stack
 
-[Setup](docs/setup.md) has the download pages and the steps, in Traditional Chinese.
+[Setup](docs/setup.md) has the download pages and the steps.
 
 ## Quick start
 
@@ -140,7 +140,7 @@ Every call but the sign-in carries the `access_token` as `Authorization: Bearer 
 | GET | `/conversations` | The account's own conversations, the last used first, by page |
 | POST | `/conversations` | Start one: `{"title"}` and an `Idempotency-Key`; 201 when created now, 200 for a repeated request |
 | GET | `/conversations/:id/messages` | The messages with their answers and keys, the newest first, by page |
-| POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
+| POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-events)); limited per account |
 | GET | `/requests` | The account's own requests for access with their status, the newest first, by page |
 | GET | `/approvals` | The requests the account decides on as the manager, by `status` and page, with what the employee wrote in the conversation up to the request |
 | POST | `/approvals/:id/approve`, `/approvals/:id/reject` | Decide: `{"comment"}`, which may be empty. The same decision again returns the request as it is; the other one answers 409, and so does an expired request; 404 for anybody but the manager |
@@ -184,7 +184,7 @@ app/
 ├── infra/                    postgres/ init script
 ├── compose/                  infra.yaml, backend.yaml: the stack's parts
 └── docker-compose.yaml       includes them
-docs/                         detailed documentation
+docs/                         detailed documentation, in English and Traditional Chinese (.zh-TW.md)
 resources/taskfiles/          Task includes (backend, service, docker)
 taskfile.yaml                 entry point: task --list
 .secrets/                     development secrets (task keys:generate, not committed)

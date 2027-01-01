@@ -1,32 +1,34 @@
-# 安裝說明
+# Setup
 
-這裡列出執行這個專案要安裝的工具、用途與官方出處。請只從下列官方網址下載。
+English | [繁體中文](setup.zh-TW.md)
 
-- [要安裝什麼](#要安裝什麼)
-- [Ollama 與模型](#ollama-與模型)
-- [從舊版本升級](#從舊版本升級)
-- [改用 Claude Haiku](#改用-claude-haiku)
-- [不需要自己安裝的部分](#不需要自己安裝的部分)
-- [移除](#移除)
+The tools this project needs, what they are for, and their official sources. Download them only from the addresses below.
 
-## 要安裝什麼
+- [What to install](#what-to-install)
+- [Ollama and the models](#ollama-and-the-models)
+- [Upgrading from an older version](#upgrading-from-an-older-version)
+- [Using Claude Haiku instead](#using-claude-haiku-instead)
+- [What you do not install yourself](#what-you-do-not-install-yourself)
+- [Removing it](#removing-it)
 
-| 工具 | 用途 | 何時需要 | 官方出處 |
+## What to install
+
+| Tool | Use | When | Official source |
 |---|---|---|---|
-| Git | 取得程式碼；在 Windows 上也提供部分指令用到的 Git Bash | 一定要 | https://git-scm.com/downloads |
-| Docker Desktop（Linux 可用 Docker Engine 加 Compose） | 執行服務、PostgreSQL、Redis 與整合測試 | 一定要 | https://docs.docker.com/get-started/get-docker/ |
-| Go 1.27.5 以上 | 產生開發用的金鑰、測試、直接執行服務 | 一定要 | https://go.dev/doc/install |
-| Task 3.x | 執行 `task ...` 指令 | 一定要 | https://taskfile.dev/docs/installation |
-| Ollama | 在自己的電腦上執行 AI 模型 | 使用預設模型時 | https://ollama.com/download |
-| Node.js 22.7 以上 | 測試網頁的腳本 | 只有修改網頁時 | https://nodejs.org/en/download |
+| Git | Gets the code; on Windows it also brings Git Bash, which some commands use | Always | https://git-scm.com/downloads |
+| Docker Desktop (on Linux, Docker Engine with Compose) | Runs the services, PostgreSQL, Redis and the integration tests | Always | https://docs.docker.com/get-started/get-docker/ |
+| Go 1.27.5 or later | Creates the development keys, runs the tests, runs the services directly | Always | https://go.dev/doc/install |
+| Task 3.x | Runs the `task ...` commands | Always | https://taskfile.dev/docs/installation |
+| Ollama | Runs the AI models on your own machine | For the default model | https://ollama.com/download |
+| Node.js 22.7 or later | Tests the pages' scripts | Only to change the pages | https://nodejs.org/en/download |
 
-裝好 Git、Go 之後，Task 可以直接這樣裝：
+With Git and Go in place, Task can be installed like this:
 
 ```bash
 go install github.com/go-task/task/v3/cmd/task@latest
 ```
 
-確認版本：
+Check the versions:
 
 ```bash
 git --version
@@ -36,36 +38,36 @@ task --version
 ollama --version
 ```
 
-## Ollama 與模型
+## Ollama and the models
 
-模型在自己的電腦上執行：免費、不需要帳號或金鑰，對話也不會送到外面。
+The models run on your own machine: free, without an account or a key, and no conversation leaves it.
 
-1. 從 https://ollama.com/download 下載並安裝。Windows 安裝檔約 2 GB，不需要系統管理員權限。
-2. 第一次開啟時選 **locally**，不需要註冊。註冊是為了使用 Ollama 的雲端模型，這個專案用不到。
-3. 重新開啟終端機，在專案根目錄執行：
+1. Download and install it from https://ollama.com/download. The Windows installer is about 2 GB and needs no administrator rights.
+2. When it opens for the first time, choose **locally**. No sign-up is needed: an account is for Ollama's cloud models, which this project does not use.
+3. Open a new terminal and run this in the project's root directory:
 
    ```bash
    task ollama:setup
    ```
 
-   這會下載 `qwen3.5:4b`（約 3.3 GB），再依 [Modelfile](../resources/ollama/Modelfile) 建立名為 `it-agent` 的模型。接著下載 `qwen3-embedding:0.6b`（約 640 MB），用來搜尋 IT 文件。
+   It downloads `qwen3.5:4b` (about 3.3 GB) and makes the model `it-agent` from it with the [Modelfile](../resources/ollama/Modelfile). Then it downloads `qwen3-embedding:0.6b` (about 640 MB), which searches the IT documents.
 
-4. 啟動服務時 Ollama 必須正在執行。Windows 會在登入時自動啟動它，圖示在右下角的系統列。
+4. Ollama must be running when the services start. Windows starts it when you sign in; its icon is in the system tray.
 
-不直接使用 `qwen3.5:4b`，是因為 Ollama 在多數電腦上預設只給 4,096 個 token 的上下文，超過的部分會被捨棄，而且沒有任何錯誤訊息。`it-agent` 把它固定為 32,768，agent 也依這個數字（`MODEL_CONTEXT`）限制對話長度：對話太長時會請員工開新對話，不會默默忘記前文。
+`qwen3.5:4b` is not used directly, because on most machines Ollama gives it a context of 4,096 tokens by default and drops what does not fit, without any error. `it-agent` fixes the context at 32,768, and the agent limits the length of a conversation by the same number (`MODEL_CONTEXT`): when a conversation is too long the employee is asked to start a new one, and nothing is forgotten silently.
 
-| 項目 | 出處 | 授權 |
+| Item | Source | License |
 |---|---|---|
-| Ollama | https://github.com/ollama/ollama ，[Windows 說明](https://docs.ollama.com/windows) | MIT |
-| Qwen 3.5 4B（阿里雲 Qwen 團隊） | https://ollama.com/library/qwen3.5 | Apache 2.0 |
-| Qwen3 Embedding 0.6B（阿里雲 Qwen 團隊） | https://ollama.com/library/qwen3-embedding | Apache 2.0 |
-| 上下文長度的說明 | https://docs.ollama.com/context-length | |
+| Ollama | https://github.com/ollama/ollama, [notes for Windows](https://docs.ollama.com/windows) | MIT |
+| Qwen 3.5 4B (Alibaba Cloud's Qwen team) | https://ollama.com/library/qwen3.5 | Apache 2.0 |
+| Qwen3 Embedding 0.6B (Alibaba Cloud's Qwen team) | https://ollama.com/library/qwen3-embedding | Apache 2.0 |
+| About the context length | https://docs.ollama.com/context-length | |
 
-在 Linux 上，Ollama 預設只接受本機的連線，容器連不到。要用環境變數 `OLLAMA_HOST` 讓它也在 Docker 的網路介面上接受連線，並用防火牆擋住外部。
+On Linux, Ollama accepts only connections from the machine itself by default, so containers cannot reach it. Set the environment variable `OLLAMA_HOST` so that it also listens on Docker's network interface, and keep outsiders away with a firewall.
 
-## 從舊版本升級
+## Upgrading from an older version
 
-第 4 步開始需要 PostgreSQL 的 `vector` 擴充套件。如果資料庫是更早之前建立的，`agent-migrate` 會顯示 `permission denied to create extension "vector"`。執行一次下面的指令就好，原本的資料會保留：
+From phase 4 on, PostgreSQL's `vector` extension is needed. With a database created before that, `agent-migrate` says `permission denied to create extension "vector"`. Run these commands once; the data is kept:
 
 ```bash
 task docker:infra docker:postgres:init
@@ -73,43 +75,43 @@ task ollama:setup
 task docker:up
 ```
 
-## 改用 Claude Haiku
+## Using Claude Haiku instead
 
-對話不需要安裝任何東西，費用由 Anthropic 依用量計算。搜尋 IT 文件仍然需要 Ollama 與 `qwen3-embedding:0.6b`，因為 Claude 沒有提供向量模型。沒有 Ollama 時，只有文件搜尋不能用。
+The chat then needs nothing installed, and Anthropic bills by usage. Searching the IT documents still needs Ollama with `qwen3-embedding:0.6b`, because Claude has no embedding model. Without Ollama only the document search does not work.
 
-1. 在 https://platform.claude.com/settings/keys 建立 API key。
-2. 在 `.env` 中，把 Ollama 的四行 `MODEL_...` 加上註解，取消 Claude Haiku 那幾行的註解，並填入 key。
-3. 重新啟動服務：`task backend:up`。
+1. Create an API key at https://platform.claude.com/settings/keys.
+2. In `.env`, comment out the four `MODEL_...` lines for Ollama, uncomment the lines for Claude Haiku, and fill in the key.
+3. Restart the services: `task backend:up`.
 
 ```bash
 MODEL_PROVIDER=claude
 MODEL_NAME=claude-haiku-5-5
 MODEL_EFFORT=medium
 MODEL_CONTEXT=200000
-ANTHROPIC_API_KEY=你的 key
+ANTHROPIC_API_KEY=your key
 ```
 
-`.env` 不會進入 Git。其他供應商與設定見 [Agent 的設定](agent.md#設定)。
+`.env` never goes into Git. For the other providers and settings see [the agent's settings](agent.md#settings).
 
-## 不需要自己安裝的部分
+## What you do not install yourself
 
-第一次執行時會自動下載：
+Downloaded automatically the first time:
 
-| 項目 | 由誰下載 | 出處 |
+| Item | Downloaded by | Source |
 |---|---|---|
-| PostgreSQL 17 加 pgvector | Docker | https://hub.docker.com/r/pgvector/pgvector |
+| PostgreSQL 17 with pgvector | Docker | https://hub.docker.com/r/pgvector/pgvector |
 | Redis 7 | Docker | https://hub.docker.com/_/redis |
-| Go 的建置映像 | Docker | https://hub.docker.com/_/golang |
-| 服務的執行映像（distroless） | Docker | https://github.com/GoogleContainerTools/distroless |
+| The image that builds the Go code | Docker | https://hub.docker.com/_/golang |
+| The image the services run in (distroless) | Docker | https://github.com/GoogleContainerTools/distroless |
 | golangci-lint | `task backend:lint` | https://github.com/golangci/golangci-lint |
 | govulncheck | `task backend:vuln` | https://go.dev/doc/security/vuln/ |
 | Wire | `task backend:wire` | https://github.com/google/wire |
-| Go 套件 | Go | 各服務的 `go.mod` |
+| Go packages | Go | each service's `go.mod` |
 
-如果不想安裝 Ollama，也沒有金鑰，可以用 `task backend:build backend:up:fake` 啟動固定規則的假模型。
+Without Ollama and without a key, `task backend:build backend:up:fake` starts a stand-in for the model that follows fixed rules.
 
-## 移除
+## Removing it
 
-- 服務與資料：`task docker:down` 停止服務。資料留在 Docker 的 volume，可以在 Docker Desktop 中刪除。
-- 模型：`ollama rm it-agent qwen3.5:4b qwen3-embedding:0.6b`
-- Ollama：Windows 的「設定 → 應用程式」。
+- The services and their data: `task docker:down` stops the services. The data stays in a Docker volume, which you can delete in Docker Desktop.
+- The models: `ollama rm it-agent qwen3.5:4b qwen3-embedding:0.6b`
+- Ollama: Settings → Apps on Windows.
