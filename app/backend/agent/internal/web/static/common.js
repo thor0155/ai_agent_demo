@@ -170,6 +170,7 @@ export function start(run) {
   $('user-email').textContent = s.email;
   $('logout').addEventListener('click', async () => {
     $('logout').disabled = true;
+    draft.read = () => null; // also when the sign-in turns out to have expired
     try {
       await call('/auth/logout', { method: 'POST' });
       leave();

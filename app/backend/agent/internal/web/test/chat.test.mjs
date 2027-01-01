@@ -269,3 +269,13 @@ test('signing out keeps nothing', async () => {
   await p.$('logout').fire('click');
   assert.equal(p.store.size, 0);
 });
+
+test('signing out with an expired sign-in keeps nothing', async () => {
+  const p = await open();
+  await p.until('not loaded', () => p.reads > 0);
+  p.$('text').value = 'unsent';
+  p.expired = true;
+  await p.$('logout').fire('click');
+  assert.equal(p.store.has('session'), false);
+  assert.equal(p.store.has('draft'), false);
+});
