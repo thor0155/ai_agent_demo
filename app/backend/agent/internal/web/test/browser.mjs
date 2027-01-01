@@ -58,6 +58,7 @@ export const realTimeout = globalThis.setTimeout;
 export function browser({ store, path, fetch, confirm }) {
   const elements = new Map();
   const $ = (id) => elements.get(id) ?? elements.set(id, new Element()).get(id);
+  let left = false; // a reload ends the page's scripts, or its polling keeps the test run alive
   Object.assign(globalThis, {
     document: {
       getElementById: $,
@@ -67,9 +68,9 @@ export function browser({ store, path, fetch, confirm }) {
       hidden: false,
     },
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
-    location: { pathname: path, reload() {} },
+    location: { pathname: path, reload() { left = true; } },
     addEventListener() {},
-    setTimeout: (fn, ms) => realTimeout(fn, ms / 500), // the waits between attempts
+    setTimeout: (fn, ms) => realTimeout(() => { if (!left) fn(); }, ms / 500), // the waits between attempts
     fetch,
     confirm,
   });

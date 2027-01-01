@@ -169,7 +169,7 @@ jobs:
 
       - name: Tests of the pages' scripts
         if: matrix.module == 'agent'
-        run: node --test internal/web/test/*.test.mjs
+        run: node --test --test-timeout=60000 internal/web/test/*.test.mjs
 
   e2e:
     needs: changes
