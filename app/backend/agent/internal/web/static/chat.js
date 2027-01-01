@@ -1,4 +1,4 @@
-import { $, ApiError, announce, button, call, el, failure, message, pages, request, start, statusBadge, when } from './common.js';
+import { $, ApiError, announce, button, call, draft, el, failure, message, pages, request, start, statusBadge, when } from './common.js';
 import { events } from './sse.js';
 
 const TOOLS = {
@@ -15,6 +15,7 @@ const OUTCOMES = { ok: '完成', refused: '未通過檢查', error: '失敗' };
 let current = null; // the conversation's ID; null until the first message
 let shown = { messages: 1, requests: 1, conversations: 1 }; // pages
 let answering = null; // the AbortController of the message being answered
+let sending = ''; // the message that the server has not accepted yet
 
 // ---- One message with its answer ----
 
@@ -108,6 +109,7 @@ async function again(fn, signal) {
 async function stream(turn, key, signal) {
   turn.reset();
   const res = await request(`/conversations/${current}/messages`, { method: 'POST', key, body: { text: turn.text }, signal });
+  sending = '';
   for await (const { name, data } of events(res)) {
     const follow = atEnd();
     if (name === 'text') turn.write(data.text);
@@ -123,7 +125,7 @@ function setAnswering(controller) {
   answering = controller;
   $('send').hidden = Boolean(controller);
   $('stop').hidden = !controller;
-  for (const b of document.querySelectorAll('#new, #earlier, .conversations button, .examples button, .turn button')) {
+  for (const b of document.querySelectorAll('#new, #earlier, #refresh, .conversations button, .examples button, .turn button')) {
     b.disabled = Boolean(controller);
   }
 }
@@ -135,6 +137,7 @@ async function ask(text, key = newKey()) {
   const controller = new AbortController();
   const { signal } = controller;
   const turn = new Turn(text);
+  sending = text;
   $('chat-error').textContent = '';
   $('welcome').hidden = true;
   $('turns').append(turn.node);
@@ -173,6 +176,7 @@ async function ask(text, key = newKey()) {
       $('chat-error').textContent = message(e.code);
     }
   } finally {
+    sending = '';
     setAnswering(null);
     toEnd();
     await refresh();
@@ -214,6 +218,7 @@ async function loadRequests() {
 function poll() {
   clearTimeout(polling);
   if (document.hidden) return; // goes on when the page is looked at again
+  if (answering) return; // ask goes on with it; an expired sign-in found here would cut the answer off
   loadRequests().catch(() => { polling = setTimeout(poll, 15000); });
 }
 
@@ -251,7 +256,12 @@ async function loadMessages() {
   $('earlier').hidden = !more;
 }
 
-start(() => {
+draft.read = () => {
+  const text = sending || $('text').value;
+  return text.trim() ? { text, conversation: current } : null;
+};
+
+start((unsent) => {
   $('composer').addEventListener('submit', (e) => {
     e.preventDefault();
     const text = $('text').value.trim();
@@ -279,6 +289,8 @@ start(() => {
   $('more-requests').addEventListener('click', () => { shown.requests++; loadRequests().catch(report); });
   $('more-conversations').addEventListener('click', () => { shown.conversations++; loadConversations().catch(report); });
   document.addEventListener('visibilitychange', poll);
+  $('text').value = unsent?.text ?? '';
   $('text').focus();
+  if (unsent?.conversation) open(unsent.conversation);
   refresh();
 });

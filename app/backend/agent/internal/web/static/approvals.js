@@ -1,7 +1,13 @@
-import { $, announce, button, call, el, failure, message, pages, start, statusBadge, when } from './common.js';
+import { $, announce, button, call, draft, el, failure, message, pages, start, statusBadge, when } from './common.js';
 
 let shown = 1; // pages
 let loading = 0;
+let comments = {}; // by request: written, but not sent yet
+
+function typed() {
+  for (const t of document.querySelectorAll('.decide textarea')) comments[t.dataset.request] = t.value;
+  return comments;
+}
 
 function facts(a) {
   return [
@@ -34,6 +40,9 @@ function decision(a, node) {
   comment.id = id;
   comment.rows = 2;
   comment.maxLength = 500;
+  comment.autocomplete = 'off';
+  comment.dataset.request = a.id;
+  comment.value = comments[a.id] ?? '';
   const label = el('label', '', '意見（員工看得到，可以不填）');
   label.htmlFor = id;
   const error = el('p', 'error');
@@ -73,6 +82,7 @@ async function load() {
   try {
     const { items, more } = await pages(`/approvals${status ? `?status=${status}` : ''}`, shown);
     if (mine !== loading) return; // a later one is on its way
+    typed(); // the list is made anew
     $('list').replaceChildren(...items.map(card));
     if (!items.length) $('list').append(el('p', 'muted', status ? '目前沒有等你審核的申請。' : '沒有送給你審核的申請。'));
     $('more').hidden = !more;
@@ -81,7 +91,10 @@ async function load() {
   }
 }
 
-start(() => {
+draft.read = () => (Object.values(typed()).some((c) => c.trim()) ? comments : null);
+
+start((unsent) => {
+  comments = unsent ?? {};
   $('status').addEventListener('change', () => { shown = 1; load(); });
   $('refresh').addEventListener('click', load);
   $('more').addEventListener('click', () => { shown++; load(); });

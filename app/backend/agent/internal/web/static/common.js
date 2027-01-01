@@ -3,6 +3,7 @@
 const API = '/api/agent/v1';
 const SESSION = 'session';
 const FLASH = 'flash';
+const DRAFT = 'draft';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -61,8 +62,27 @@ export const message = (code) => MESSAGES[code] ?? '系統發生錯誤，請稍�
 
 const session = () => JSON.parse(sessionStorage.getItem(SESSION) ?? 'null');
 
+// draft.read returns what the page's user wrote and did not send, or null.
+// Each page sets its own.
+export const draft = { read: () => null };
+
+// expire asks for a new sign-in and keeps the draft for the same account.
+function expire(s) {
+  const unsent = draft.read();
+  if (unsent) sessionStorage.setItem(DRAFT, JSON.stringify({ email: s.email, path: location.pathname, unsent }));
+  leave('登入已失效，請重新登入。');
+}
+
+// takeDraft returns the draft of s's account on this page, once.
+function takeDraft(s) {
+  const d = JSON.parse(sessionStorage.getItem(DRAFT) ?? 'null');
+  sessionStorage.removeItem(DRAFT);
+  return d?.email === s.email && d.path === location.pathname ? d.unsent : null;
+}
+
 // leave forgets the account. The page loads again, so that nothing of it is
-// left for the next one.
+// left for the next one; Firefox keeps what fields hold over a reload, unless
+// they say autocomplete="off".
 function leave(flash = '') {
   sessionStorage.removeItem(SESSION);
   if (flash) sessionStorage.setItem(FLASH, flash);
@@ -85,7 +105,7 @@ export async function request(path, { method = 'GET', body, key, signal } = {}) 
   }
   if (res.ok) return res;
   const { error } = await res.json().catch(() => ({}));
-  if (res.status === 401 && s) leave('登入已失效，請重新登入。');
+  if (res.status === 401 && s) expire(s);
   throw new ApiError(error?.code ?? 'Failure', res.status);
 }
 
@@ -135,7 +155,8 @@ export const failure = (code) => FAILURES[code] ?? `ITSM 拒絕開通（${code}�
 
 // ---- Sign-in ----
 
-// start shows the sign-in, or runs the page for the account that signed in.
+// start shows the sign-in, or runs the page for the account that signed in,
+// with the draft it left when its sign-in expired, or null.
 export function start(run) {
   // a page that the browser kept and shows again may be of another account
   addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
@@ -156,7 +177,7 @@ export function start(run) {
       if (e.status !== 401) leave(`已在這個分頁登出，但伺服器沒有回應，原本的登入到 ${when(s.expires)} 才失效。`);
     }
   });
-  run();
+  run(takeDraft(s));
 }
 
 function showLogin() {
@@ -174,7 +195,7 @@ function showLogin() {
     const submit = e.submitter ?? $('login-form').querySelector('[type=submit]');
     submit.disabled = true;
     $('login-error').textContent = '';
-    const email = $('email').value.trim();
+    const email = $('email').value.trim().toLowerCase();
     try {
       const { data } = await call('/auth/login', { method: 'POST', body: { email, password: $('password').value } });
       // kept for this tab only, until it closes

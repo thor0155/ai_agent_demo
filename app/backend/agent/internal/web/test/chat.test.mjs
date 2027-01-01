@@ -1,5 +1,5 @@
 // Tests when chat.js keeps a message's Idempotency-Key and when it takes a
-// new one: a wrong choice answers a message twice. The page runs on a small
+// new one: a wrong choice answers a message twice. Also who gets a draft. The page runs on a small
 // stand-in for the browser, so no packages are needed: node --test.
 // This folder is next to static/, not in it: everything in there is served.
 import assert from 'node:assert/strict';
@@ -50,22 +50,28 @@ const waits = (signal) => new Promise((_, reject) => { signal.addEventListener('
 
 const realTimeout = globalThis.setTimeout;
 let loads = 0;
+let storage = null; // the tab's sessionStorage for the next open; null is a fresh sign-in
 
 // open loads the page for a signed-in account. The API gives the replies to
 // the messages in turn; keys are those the messages came with.
 async function open(...replies) {
+  storage ??= new Map([['session', JSON.stringify({ token: 't', email: 'e' })]]);
+  const store = storage;
+  storage = null;
   const elements = new Map();
   const $ = (id) => elements.get(id) ?? elements.set(id, new Element()).get(id);
   const keys = [];
+  const page = { created: 0 };
   Object.assign(globalThis, {
     document: { getElementById: $, createElement: () => new Element(), querySelectorAll: () => [], addEventListener() {}, hidden: false },
-    sessionStorage: { getItem: () => JSON.stringify({ token: 't', email: 'e' }), setItem() {}, removeItem() {} },
-    location: { reload() {} },
+    sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    location: { pathname: '/', reload() {} },
     addEventListener() {},
     setTimeout: (fn, ms) => realTimeout(fn, ms / 500), // the waits between attempts
     fetch: async (url, { method, headers, signal }) => {
       if (method === 'GET') return json(200, { data: [], page: { total: 0 } });
-      if (url.endsWith('/conversations')) return json(201, { data: { id: 7 } });
+      if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
+      if (url.endsWith('/conversations')) return page.created++, json(201, { data: { id: 7 } });
       keys.push(headers['Idempotency-Key']);
       assert.ok(replies.length, 'a message that the test does not expect');
       return replies.shift()(signal);
@@ -80,12 +86,12 @@ async function open(...replies) {
     assert.fail(`${what}; the page shows: ${$('turns').textContent}`);
   };
   const idle = () => until('still answering', () => $('stop').hidden === true);
-  return {
-    $, keys, until, idle,
+  return Object.assign(page, {
+    $, keys, store, until, idle,
     shows: (text) => $('turns').textContent.includes(text),
     async send(text) { $('text').value = text; $('composer').fire('submit'); },
     async retry() { await idle(); $('turns').find('再試一次').fire('click'); await idle(); },
-  };
+  });
 }
 
 const distinct = (keys) => new Set(keys).size;
@@ -156,4 +162,43 @@ test('a message that is refused goes back to the editor', async () => {
   assert.equal(p.$('text').value, 'hi');
   assert.equal(p.$('turns').childElementCount, 0);
   assert.equal(p.keys.length, 1);
+});
+
+// signIn is the tab after its page loaded again and email signed in.
+const signIn = (store, email) => {
+  store.set('session', JSON.stringify({ token: 't2', email }));
+  storage = store;
+};
+
+test('a message that meets an expired sign-in waits for the same account', async () => {
+  const p = await open(answered, refused(401, 'Unauthorized'));
+  await p.send('first');
+  await p.idle();
+  await p.send('unsent');
+  await p.idle();
+  assert.equal(p.store.has('session'), false);
+  signIn(p.store, 'e');
+  const again = await open(answered);
+  assert.equal(again.$('text').value, 'unsent');
+  assert.equal(p.store.has('draft'), false);
+  await again.send('unsent');
+  await again.idle();
+  assert.equal(again.created, 0, 'it goes on in the same conversation');
+});
+
+test('another account does not get the draft', async () => {
+  const p = await open(refused(401, 'Unauthorized'));
+  await p.send('unsent');
+  await p.idle();
+  signIn(p.store, 'other');
+  const other = await open();
+  assert.equal(other.$('text').value, '');
+  assert.equal(p.store.has('draft'), false);
+});
+
+test('signing out keeps nothing', async () => {
+  const p = await open();
+  p.$('text').value = 'unsent';
+  await p.$('logout').fire('click');
+  assert.equal(p.store.size, 0);
 });
