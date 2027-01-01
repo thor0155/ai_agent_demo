@@ -135,7 +135,7 @@ Every call but the sign-in carries the `access_token` as `Authorization: Bearer 
 | POST | `/auth/logout` | Revoke every token of the account |
 | GET | `/conversations` | The account's own conversations, the last used first, by page |
 | POST | `/conversations` | Start one: `{"title"}` and an `Idempotency-Key`; 201 when created now, 200 for a repeated request |
-| GET | `/conversations/:id/messages` | The messages with their answers, the newest first, by page |
+| GET | `/conversations/:id/messages` | The messages with their answers and keys, the newest first, by page |
 | POST | `/conversations/:id/messages` | Send `{"text"}` with an `Idempotency-Key`; the answer comes as server-sent events ([list](docs/agent.md#sse-事件)); limited per account |
 | GET | `/requests` | The account's own requests for access with their status, the newest first, by page |
 | GET | `/approvals` | The requests the account decides on as the manager, by `status` and page, with what the employee wrote in the conversation up to the request |

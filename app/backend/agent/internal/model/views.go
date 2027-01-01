@@ -32,11 +32,13 @@ type Run struct {
 	Answer    string `json:"answer,omitempty"`
 }
 
-// Message is what the employee wrote, with the run that answered it.
+// Message is what the employee wrote, with the run that answered it. The key
+// is the one it was sent with: a client that lost the answer finds it by that.
 type Message struct {
 	Run
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"created_at"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	Text           string    `json:"text"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // AccessRequest is a request for access as its requester sees it. Approver is

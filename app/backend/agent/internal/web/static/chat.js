@@ -134,7 +134,7 @@ function setAnswering(controller) {
 // retry is what the button on a message does: it sends it once more: with its key,
 // or as a new message without one.
 const retry = (turn, key) => () => {
-  if (answering) return;
+  if (answering || locked) return;
   turn.node.remove();
   ask(turn.text, key);
 };
@@ -236,8 +236,9 @@ const report = (e) => { $('chat-error').textContent = message(e.code); };
 
 const refresh = () => Promise.all([loadConversations(), loadRequests()]).catch(report);
 
-// unsettledTurns offers each of them again, with its key.
-const unsettledTurns = () => [...unsettled].map(([key, text]) => {
+// unsettledTurns offers each of them again, with its key, but for those that
+// are on the page already.
+const unsettledTurns = (shownKeys = new Set()) => [...unsettled].filter(([key]) => !shownKeys.has(key)).map(([key, text]) => {
   const turn = new Turn(text);
   turn.finish({ status: 'failed', error_code: 'Unsettled' }, retry(turn, key));
   return turn.node;
@@ -252,27 +253,51 @@ async function open(id, messages = []) {
   for (const [key, text] of messages) unsettled.set(key, text);
   shown.messages = 1;
   $('chat-error').textContent = '';
-  $('turns').replaceChildren(...unsettledTurns());
+  $('turns').replaceChildren(...(id === null ? unsettledTurns() : [el('p', 'muted', '載入中…')]));
+  lock(false);
+  loads++;
   $('earlier').hidden = true;
   $('welcome').hidden = id !== null || unsettled.size > 0;
   for (const b of $('conversations').querySelectorAll('button')) b.removeAttribute('aria-current');
   if (id !== null) {
-    await loadMessages().catch(report);
+    await loadMessages().catch((e) => {
+      if (current !== id) return;
+      $('turns').replaceChildren(...unsettledTurns());
+      report(e);
+    });
     toEnd();
   }
   await loadConversations().catch(report);
   if (id === null) $('text').focus();
 }
 
+// lock holds messages back while the page reads the earlier ones, which would
+// take the place of the new answer.
+let locked = false;
+let loads = 0; // only the last one counts
+function lock(on) {
+  locked = on;
+  for (const b of [$('send'), $('earlier'), ...document.querySelectorAll('.turn button')]) b.disabled = on;
+}
+
 async function loadMessages() {
-  const id = current;
-  const { items, more } = await pages(`/conversations/${id}/messages`, shown.messages);
-  if (current !== id || answering) return; // another one was opened, or a message sent
+  const mine = ++loads;
+  lock(true);
+  let list;
+  try {
+    list = await pages(`/conversations/${current}/messages`, shown.messages);
+  } finally {
+    if (mine === loads) lock(false);
+  }
+  if (mine !== loads) return; // another one was opened
+  const { items, more } = list;
   $('turns').replaceChildren(...items.reverse().map((m) => {
     const turn = new Turn(m.text);
-    turn.finish(m);
+    const key = m.idempotency_key;
+    if (m.status === 'completed' || m.status === 'failed') unsettled.delete(key);
+    turn.finish(m, unsettled.has(key) && retry(turn, key));
     return turn.node;
-  }), ...unsettledTurns());
+  }), ...unsettledTurns(new Set(items.map((m) => m.idempotency_key))));
   $('earlier').hidden = !more;
 }
 
@@ -285,7 +310,7 @@ start((unsent) => {
   $('composer').addEventListener('submit', (e) => {
     e.preventDefault();
     const text = $('text').value.trim();
-    if (!text || answering) return;
+    if (!text || answering || locked) return;
     $('text').value = '';
     ask(text);
   });

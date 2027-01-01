@@ -97,6 +97,7 @@ func TestAMessageIsStreamed(t *testing.T) {
 	assert.EqualValues(t, 2, list.Page.Total)
 	got := into[[]model.Message](t, list)
 	require.Len(t, got, 2)
+	assert.Equal(t, []string{"m-2", "m-1"}, []string{got[0].IdempotencyKey, got[1].IdempotencyKey})
 	assert.Equal(t, []string{"再一次", "failed", ""}, []string{got[0].Text, got[0].Status, got[0].Answer})
 	assert.Equal(t, []string{"你好", "completed", "答案\n第二行"}, []string{got[1].Text, got[1].Status, got[1].Answer})
 }

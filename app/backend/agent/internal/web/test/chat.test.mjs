@@ -61,8 +61,8 @@ async function open(...replies) {
   const elements = new Map();
   const $ = (id) => elements.get(id) ?? elements.set(id, new Element()).get(id);
   const keys = [];
-  const options = replies[0]?.slow ? replies.shift() : {};
-  const page = { created: 0, reads: 0, slow: null, offline: false, expired: false, ...options };
+  const options = replies[0] && typeof replies[0] === 'object' ? replies.shift() : {};
+  const page = { created: 0, reads: 0, slow: null, history: [], offline: false, expired: false, ...options };
   Object.assign(globalThis, {
     document: { getElementById: $, createElement: () => new Element(), querySelectorAll: () => [], addEventListener() {}, hidden: false },
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
@@ -73,7 +73,10 @@ async function open(...replies) {
       if (page.offline) throw new TypeError('offline');
       if (page.expired) return refused(401, 'Unauthorized')();
       if (method === 'GET' && url.includes('/requests')) page.reads++;
-      if (method === 'GET' && url.includes('/messages')) await page.slow;
+      if (method === 'GET' && url.includes('/messages')) {
+        await page.slow;
+        return json(200, { data: page.history, page: { total: page.history.length } });
+      }
       if (method === 'GET') return json(200, { data: [], page: { total: 0 } });
       if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
       if (url.endsWith('/conversations')) return page.created++, json(201, { data: { id: 7 } });
@@ -228,11 +231,48 @@ test('an unsettled message does not follow into another conversation', async () 
   signIn(p.store, 'e');
   let arrive;
   const later = await open({ slow: new Promise((r) => { arrive = r; }) });
-  assert.ok(later.shows('unsent'), 'there at once');
   await later.$('new').fire('click');
   arrive();
   await new Promise((r) => { realTimeout(r, 30); });
   assert.equal(later.$('turns').childElementCount, 0);
+});
+
+test('nothing is sent before the earlier messages are there', async () => {
+  const p = await open(answered, refused(401, 'Unauthorized'));
+  await p.send('first');
+  await p.idle();
+  await p.send('unsent');
+  await p.idle();
+  signIn(p.store, 'e');
+  let arrive;
+  const history = [{ id: 1, status: 'completed', text: 'first', answer: 'old answer', idempotency_key: p.keys[0] }];
+  const later = await open({ slow: new Promise((r) => { arrive = r; }), history }, answered);
+  await later.send('too early');
+  assert.equal(later.keys.length, 0);
+  assert.equal(later.$('text').value, 'too early');
+  arrive();
+  await later.until('not loaded', () => later.shows('old answer'));
+  await later.retry();
+  assert.ok(later.shows('old answer') && later.shows('the answer'));
+});
+
+test('a message that the server has is shown once', async () => {
+  for (const [status, offered] of [['completed', false], ['failed', false], ['canceled', true], ['running', true]]) {
+    const p = await open(answered, cut, refused(401, 'Unauthorized'));
+    await p.send('first');
+    await p.idle();
+    await p.send('unsent');
+    await p.idle();
+    signIn(p.store, 'e');
+    const history = [{ id: 2, status, text: 'unsent', answer: 'found', error_code: 'Canceled', idempotency_key: p.keys[1] }];
+    const later = await open({ history }, answered);
+    await later.until('not loaded', () => later.shows('unsent'));
+    assert.equal(later.$('turns').childElementCount, 1, status);
+    assert.equal(Boolean(later.$('turns').find('再試一次')), offered, status);
+    if (!offered) continue;
+    await later.retry();
+    assert.equal(later.keys[0], p.keys[1], status);
+  }
 });
 
 test('an answered message is not offered again', async () => {
