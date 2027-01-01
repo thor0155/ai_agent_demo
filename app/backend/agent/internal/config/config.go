@@ -5,7 +5,7 @@ package config
 import (
 	"time"
 
-	"aiagentdemo/agent/internal/llm/claude"
+	"aiagentdemo/agent/internal/llm"
 
 	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/config"
@@ -20,7 +20,7 @@ type Config struct {
 
 	// RunTimeout bounds one answer: every model and tool call of it.
 	RunTimeout time.Duration `mapstructure:"runTimeout"`
-	Model      claude.Config `mapstructure:"model"`
+	Model      llm.Config    `mapstructure:"model"`
 	Itsm       Itsm          `mapstructure:"itsm"`
 
 	// RateLimitMultiplier scales every rate limit (1 = production values).

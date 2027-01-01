@@ -95,7 +95,10 @@ services:
       # without a key the service runs, and every message fails (ModelFailed)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-} # set by task backend:up:fake
-      MODEL_NAME: ${MODEL_NAME:-claude-opus-5-6}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-claude}
+      MODEL_NAME: ${MODEL_NAME:-claude-haiku-5-5}
       MODEL_EFFORT: ${MODEL_EFFORT:-medium}
     volumes: ["../.secrets:/secrets:ro"]
     ports: ["127.0.0.1:8092:8080"]
