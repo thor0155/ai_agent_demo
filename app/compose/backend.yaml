@@ -81,6 +81,17 @@ services:
       agent-migrate: { condition: service_completed_successfully }
     restart: "no"
 
+  # loads the IT documents that are new or have changed
+  agent-docs:
+    image: agent-demo-agent-migrate:${TAG:-latest}
+    pull_policy: never # agent-migrate builds it
+    profiles: [backend]
+    command: ["docs"]
+    environment: *agent-migrate-env
+    depends_on:
+      agent-migrate: { condition: service_completed_successfully }
+    restart: "no"
+
   agent:
     image: agent-demo-agent-server:${TAG:-latest}
     profiles: [backend]
@@ -104,12 +115,16 @@ services:
       MODEL_EFFORT: ${MODEL_EFFORT:-none}
       MODEL_CONTEXT: ${MODEL_CONTEXT:-32768}
       RUN_TIMEOUT: ${RUN_TIMEOUT:-5m} # long, for a model on a CPU
+      # the search in the documents, always with Ollama
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+      DOC_MIN_SIMILARITY: ${DOC_MIN_SIMILARITY:-0.52}
     extra_hosts: ["host.docker.internal:host-gateway"] # Ollama on the host; Docker Desktop has it, Linux does not
     volumes: ["../.secrets:/secrets:ro"]
     ports: ["127.0.0.1:8092:8080"]
     depends_on:
       itsm: { condition: service_started }
       agent-seed: { condition: service_completed_successfully }
+      agent-docs: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   # A stand-in for the model API, with fixed rules: the stack without an API

@@ -2,6 +2,7 @@ package server
 
 import (
 	"aiagentdemo/agent/internal/service/access"
+	"aiagentdemo/agent/internal/service/docs"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/httpserver"
@@ -18,6 +19,6 @@ var ProvideSet = wire.NewSet(
 
 type Objects obj.Objects
 
-func ProvideServerObjects(s *httpserver.HttpServer, w access.Worker) Objects {
-	return Objects{s, w}
+func ProvideServerObjects(s *httpserver.HttpServer, w access.Worker, d docs.Worker) Objects {
+	return Objects{s, w, d}
 }

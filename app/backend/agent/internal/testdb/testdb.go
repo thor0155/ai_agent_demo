@@ -25,6 +25,10 @@ import (
 // Password is every demo account's password.
 const Password = "test-password-1"
 
+// Image is the PostgreSQL that the service runs on, with the vector extension:
+// for testenv.Postgres.Image.
+const Image = "pgvector/pgvector:pg17"
+
 // Init migrates and seeds: for testenv.Postgres.Init.
 func Init(db *gorm.DB) error {
 	if err := gormigrate.New(db, gormigrate.DefaultOptions, migration.GetGormMigrations()).Migrate(); err != nil {

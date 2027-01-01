@@ -4,7 +4,7 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給模型，�
 
 最重要的設計是：**模型只能提出要求，能不能做由後端決定**。模型被話術騙倒時，仍然拿不到其他員工的資料。
 
-目前可以查詢資料與申請權限。員工用聊天頁，主管用審核頁；文件問答是第 4 步。
+目前可以查詢資料與申請權限。員工用聊天頁，主管用審核頁。文件問答（第 4 步）正在開發：[搜尋](#文件搜尋)已經完成，還沒有接上對話。
 
 - [系統組成](#系統組成)
 - [登入](#登入)
@@ -12,6 +12,7 @@ Agent 是員工對話的後端：確認員工身分，把訊息交給模型，�
 - [工具呼叫迴圈](#工具呼叫迴圈)
 - [申請權限](#申請權限)
 - [主管審核](#主管審核)
+- [文件搜尋](#文件搜尋)
 - [網頁](#網頁)
 - [權限如何把關](#權限如何把關)
 - [SSE 事件](#sse-事件)
@@ -40,7 +41,11 @@ flowchart TB
         AT --> AS["service/access<br/>風險、審核人、執行與重試"]
         T --> IC["internal/client/itsm"]
         AS --> IC
+        DS["service/docs<br/>搜尋文件、計算向量"] --> EM["internal/embed<br/>文字轉成向量"]
+        DS --> IC
     end
+    EM -->|"Embeddings API"| OL["本機的 Ollama"]
+    DS --> DB
     MC -->|"Messages API（串流）"| CL["Claude"]
     MO -->|"Chat Completions（串流）"| OA["本機的 Ollama（預設）、<br/>OpenAI、Gemini 等"]
     IC -->|"內部 token + 員工 ID"| I["ITSM 服務"]
@@ -55,6 +60,8 @@ flowchart TB
 | `internal/web` | 兩個頁面與安全標頭，內嵌在執行檔裡 | 權限：頁面顯示或隱藏什麼都不算保護 |
 | `internal/service/chat` | 對話屬於誰、同一則訊息只回答一次、保存訊息與稽核紀錄 | 模型與工具的細節 |
 | `internal/service/access` | 申請的狀態、向 ITSM 查風險與主管、主管的決定、開通、重試與到期 | 判斷模型說的話 |
+| `internal/service/docs` | 依登入者能看的範圍搜尋文件、補算向量 | 文件的內容；文件由 `cmd/migrate docs` 載入 |
+| `internal/embed` | 用 Ollama 的向量模型把文字轉成向量 | 回答問題 |
 | `internal/agent` | 問模型、執行工具、再問模型，直到有答案或到達上限 | 用哪個模型、工具做什麼 |
 | `internal/llm` | 模型的介面與對話的共用格式。每種 API 一個轉接套件：`claude`、`openai`；`provider` 依設定選一個；`fake` 照腳本回答，用於測試 | 執行工具、判斷權限 |
 | `internal/tool` | 工具的介面與輸入檢查；`itsmtool` 是 ITSM 的查詢工具，`accesstool` 是申請權限的工具 | 判斷員工是誰 |
@@ -228,6 +235,57 @@ stateDiagram-v2
 
 [失敗案例](attack-case.md)用一個完整的攻擊說明這些檢查如何擋下越權。
 
+## 文件搜尋
+
+IT 文件是 [cmd/migrate/docs/data](../app/backend/agent/cmd/migrate/docs/data) 裡的 Markdown，共 12 份，都是虛構的內容。每個 `##` 標題是一段，也是搜尋的單位。
+
+```mermaid
+flowchart TD
+    subgraph load["每次部署"]
+        F["12 份 Markdown"] --> L["cmd/migrate docs<br/>只寫入有變更的文件"]
+    end
+    L --> DB[("documents、doc_chunks")]
+    subgraph worker["背景程式，每 10 秒"]
+        W["找出還沒有向量的段落"] --> E1["Ollama 計算向量"]
+    end
+    DB --> W
+    E1 --> DB
+    subgraph search["搜尋"]
+        Q(["問題"]) --> R["向 ITSM 查登入者的角色"]
+        R --> E2["Ollama 計算問題的向量"]
+        E2 --> S["SQL：只找他能看的文件<br/>取最相似的 3 段"]
+        S --> T{"相似度到達門檻？"}
+        T -->|有| P(["回傳段落與出處"])
+        T -->|沒有| I{"還有段落沒算好向量？"}
+        I -->|有| X(["錯誤：還沒準備好"])
+        I -->|沒有| N(["空的結果：文件裡沒有"])
+    end
+    DB --> S
+```
+
+- **文件權限在 SQL 裡過濾**：文件標示為 `all` 或 `managers`。只有 ITSM 角色是 `manager` 或 `it_admin` 的人查得到後者，其他角色（包括不認得的）一律不行。查不到角色時整個搜尋失敗，不會當成一般員工繼續。模型拿不到這些內容，所以無法洩漏。
+- **「查不到」和「無法查」分開**：只有全部段落都搜尋過，才會說文件裡沒有。
+- **Ollama 沒有執行時**，服務照常運作，只有文件搜尋會失敗，恢復後背景程式自動補算。
+- **更新文件不影響其他文件**：用內容的雜湊判斷是否變更，只重算變更的文件。
+- **換向量模型會全部重算**：不同模型的向量不能比較，所以每段都記錄是哪個模型算的。重算期間可能找不到部分段落。
+- **不使用向量索引**：目前只有 48 段，逐一比較就很快，而且結果精確。幾萬段以上才需要索引。
+
+### 搜尋品質
+
+2027-01-02 用 `qwen3-embedding:0.6b` 測量 34 題（`task backend:eval:docs`，[題目](../app/backend/agent/internal/service/docs/testdata/questions.yaml)）：
+
+| 項目 | 結果 |
+|---|---|
+| 正確段落排第 1 | 22 題中 17 題 |
+| 正確段落在前 3 段，而且到達門檻 | 22 題中 21 題 |
+| 和文件無關的問題（例如特休、停車位） | 10 題都沒有到達門檻 |
+| 一般員工問只有主管能看的內容 | 2 題都沒有回傳主管文件，但回傳了其他相關段落，要靠模型判斷沒有答案 |
+| 計算一個問題的向量 | 約 0.3 秒，只用 CPU |
+
+沒找到的一題是「在家要怎麼連回公司的內部系統？」，它沒有提到 VPN，排在前面的是無線網路的文件。
+
+門檻 0.52 是用同一批題目選出來的，而且間距很小：無關的問題最高 0.513，正確段落最低 0.544，所以用新的問題測試時，結果可能比較差。門檻選在靠近低的一邊，因為多給一段不相關的內容，模型還有機會看出來；漏掉正確段落就沒有補救的機會。每個向量模型的門檻都不同，換模型時要重新測量。
+
 ## 網頁
 
 兩個頁面是原生的 HTML、CSS 與 JavaScript，用 `go:embed` 放進執行檔，不需要 npm，也不需要另外部署。它們只使用公開的 API，沒有特別的權限。
@@ -385,6 +443,7 @@ erDiagram
     runs ||--o{ approvals : "提出的申請"
     accounts ||--o{ approvals : "申請"
     accounts |o--o{ approvals : "審核"
+    documents ||--o{ doc_chunks : "每個標題一段"
     accounts {
         bigint id PK
         varchar email UK
@@ -441,6 +500,22 @@ erDiagram
         int attempts
         timestamptz next_attempt_at
     }
+    documents {
+        bigint id PK
+        varchar slug UK "檔名"
+        varchar title
+        varchar audience "all, managers"
+        bytea content_hash
+    }
+    doc_chunks {
+        bigint id PK
+        bigint document_id FK
+        int seq
+        varchar heading
+        text content
+        vector embedding "還沒計算時是空的"
+        varchar embedding_model
+    }
 ```
 
 ## 各項上限
@@ -473,6 +548,8 @@ erDiagram
 | `MODEL_CONTEXT` | `32768` | 模型一次能讀的 token 數，決定對話可以多長，最少 32768。使用 Ollama 時不能超過 [Modelfile](../resources/ollama/Modelfile) 的 `num_ctx` |
 | `MODEL_MAX_TOKENS` | `16000` | 一次模型呼叫的輸出上限，包含思考 |
 | `RUN_TIMEOUT` | `5m` | 一次回答的時限。配合只用 CPU 的本機模型，使用雲端模型時可以縮短 |
+| `EMBEDDING_MODEL` | `qwen3-embedding:0.6b` | 搜尋文件用的向量模型，一律由 `OLLAMA_BASE_URL` 的 Ollama 執行，與 `MODEL_PROVIDER` 無關 |
+| `DOC_MIN_SIMILARITY` | `0.52` | 段落至少要多相似才算找到，0 到 1。換向量模型時要重新測量 |
 | `ITSM_URL` | `http://itsm:8080` | ITSM 服務的位置 |
 
-`task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。加上 `FORMAT=openai` 時改用 Chat Completions 的格式，CI 兩種都跑。它只認得「工單」、工單編號與「申請 vpn」這樣的權限代碼，而且會照做任何要求，剛好用來驗證權限檢查。
+`task backend:up:fake` 用一個固定規則的假模型 API 啟動整套服務，不需要金鑰，也不會產生費用，CI 的 e2e 測試就是這樣執行。加上 `FORMAT=openai` 時改用 Chat Completions 的格式，CI 兩種都跑。它只認得「工單」、工單編號與「申請 vpn」這樣的權限代碼，而且會照做任何要求，剛好用來驗證權限檢查。它的向量只比對相同的文字，不懂意思。

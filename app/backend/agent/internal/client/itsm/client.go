@@ -56,6 +56,12 @@ type Person struct {
 	Email string `json:"email"`
 }
 
+// The roles whose users may read what is for managers.
+const (
+	RoleManager = "manager"
+	RoleITAdmin = "it_admin"
+)
+
 type Me struct {
 	Person
 	Department string   `json:"department"`

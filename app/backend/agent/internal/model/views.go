@@ -84,3 +84,11 @@ type QuotedMessage struct {
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// Passage is a section of an IT document, as a source of an answer.
+type Passage struct {
+	ID       uint64 `json:"id"`
+	Document string `json:"document"`
+	Section  string `json:"section"`
+	Text     string `json:"text"`
+}

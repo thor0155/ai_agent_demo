@@ -34,9 +34,10 @@ tasks:
       - task --list
 
   ollama:setup:
-    desc: Download the agent's default model and make it-agent from it (needs Ollama, https://ollama.com/download)
+    desc: Download the agent's default models, and make it-agent from one (needs Ollama, https://ollama.com/download)
     cmds:
       - ollama create it-agent -f resources/ollama/Modelfile
+      - ollama pull qwen3-embedding:0.6b # searches the documents, whichever model answers
 
   keys:generate:
     desc: Create development secrets in .secrets/ (the internal token, the JWT key pair); keeps existing files

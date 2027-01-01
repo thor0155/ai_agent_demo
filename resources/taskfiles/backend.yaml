@@ -33,10 +33,12 @@ tasks:
     cmds:
       - docker compose --profile fakemodel build
       # set here, not under env: a real key or another model in .env must not win
+      # EMBEDDING_MODEL has a name of its own, so that no vector of the stand-in passes for a real one
       - >-
         MODEL_PROVIDER={{.FORMAT | default "claude"}} MODEL_EFFORT=default
         ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake
         OPENAI_BASE_URL=http://fakemodel:8080/v1/ OPENAI_API_KEY=
+        OLLAMA_BASE_URL=http://fakemodel:8080/v1/ EMBEDDING_MODEL=fake DOC_MIN_SIMILARITY=0.2
         docker compose --profile backend --profile fakemodel up -d
 
   wire:
@@ -70,6 +72,19 @@ tasks:
     dir: "{{.BACKEND_DIR}}/agent"
     cmds:
       - node --test --test-timeout=60000 internal/web/test/*.test.mjs
+
+  docs:
+    desc: Load the agent's IT documents into the local database; the running service then indexes them
+    dir: "{{.BACKEND_DIR}}/agent"
+    deps: [":agent:wire"]
+    cmds:
+      - go run ./cmd/migrate docs
+
+  eval:docs:
+    desc: Measure the document search with the embedding model in Ollama (EMBEDDING_MODEL names another one); needs Docker
+    dir: "{{.BACKEND_DIR}}/agent"
+    cmds:
+      - go test -tags eval -run TestEval -v -count=1 ./internal/service/docs
 
   vet:
     desc: go vet pkg and every service

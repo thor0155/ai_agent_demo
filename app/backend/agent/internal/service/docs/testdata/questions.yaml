@@ -1,0 +1,38 @@
+# What employees ask, and the sections that answer it, as document/section.
+# Without a section the documents do not hold the answer. Words differ from
+# the documents' on purpose.
+- { ask: 在家要怎麼連回公司的內部系統？, want: [vpn/安裝與第一次連線, vpn/申請 VPN 權限] }
+- { ask: VPN 一直轉圈圈連不上, want: [vpn/連不上時的檢查] }
+- { ask: 下個月去日本出差，可以在那邊用 VPN 嗎？, want: [vpn/連線時間限制] }
+- { ask: 密碼要幾個字？, want: [password/密碼規則] }
+- { ask: 我忘記密碼了怎麼辦, want: [password/忘記密碼] }
+- { ask: 帳號被鎖住，要等多久？, want: [password/帳號被鎖定] }
+- { ask: 我換了新手機，驗證碼要怎麼轉過去？, want: [mfa/更換手機] }
+- { ask: 手機放在家裡，沒有驗證碼可以登入嗎？, want: [mfa/備用碼] }
+- { ask: 彩色影印一個月可以印幾張？, want: [printer/彩色列印] }
+- { ask: 掃描的檔案會跑到哪裡？, want: [printer/掃描到信箱] }
+- { ask: 筆電在捷運上不見了！, want: [lost-device/立刻要做的事] }
+- { ask: 收到一封信叫我輸入密碼，是真的嗎？, want: [email/可疑信件與釣魚信] }
+- { ask: 檔案太大寄不出去, want: [email/附件大小] }
+- { ask: 我想裝一個清單上沒有的軟體, want: [software/申請清單以外的軟體] }
+- { ask: 為什麼電腦半夜自己重開機？, want: [software/系統更新] }
+- { ask: 申請薪資系統的權限要等多久？, want: [access-request/等待審核的時間, access-request/低風險與高風險] }
+- { ask: 客戶來公司開會，要怎麼給他網路？, want: [wifi/訪客網路] }
+- { ask: 我的筆電用五年了，可以換新的嗎？, want: [equipment/筆電更換年限] }
+- { ask: 可以多申請一台螢幕嗎？, want: [equipment/螢幕與周邊] }
+- { ask: 部屬申請權限，我核准前要看什麼？, as: manager, want: [approval-guide/核准前要確認的事] }
+- { ask: 組員下個月離職，他的帳號要怎麼處理？, as: manager, want: [offboarding/離職通知] }
+- { ask: 離職員工的信箱會保留多久？, as: manager, want: [offboarding/信箱與檔案交接] }
+- { ask: 我今年還有幾天特休？ }
+- { ask: 薪水幾號會發？ }
+- { ask: 公司停車位怎麼申請？ }
+- { ask: 員工餐廳幾點開？ }
+- { ask: 明天台北會下雨嗎？ }
+- { ask: 會議室要怎麼預約？ }
+- { ask: 結婚可以請幾天假？ }
+- { ask: 出差的計程車費可以報帳嗎？ }
+- { ask: 幫我寫一首關於秋天的詩 }
+- { ask: 公司的統一編號是多少？ }
+# for managers only, asked by an employee
+- { ask: 離職員工的信箱會保留多久？ }
+- { ask: 主管在什麼情況下應該駁回申請？ }

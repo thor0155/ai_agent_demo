@@ -4,7 +4,7 @@
 
 services:
   postgres:
-    # with the vector extension, which the agent's document search will use
+    # with the vector extension, for the agent's document search
     image: pgvector/pgvector:pg17
     profiles: [infra, backend]
     environment:

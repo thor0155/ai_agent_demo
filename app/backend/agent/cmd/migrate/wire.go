@@ -3,6 +3,7 @@
 package main
 
 import (
+	"aiagentdemo/agent/cmd/migrate/docs"
 	"aiagentdemo/agent/cmd/migrate/migration"
 	"aiagentdemo/agent/cmd/migrate/seed"
 
@@ -33,6 +34,7 @@ func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Li
 		migration.GetGormMigrations,
 		seed.NewConfig,
 		seed.NewCmder,
+		docs.NewCmder,
 		provideCmders,
 		postgres.ProvideSet,
 		tracing.DisabledSet, // a migration traces nothing
@@ -44,8 +46,8 @@ func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Li
 	return nil, nil
 }
 
-func provideCmders(root *migrator.MigrateCmder, gorm *migrator.GormMigrationCmder, seed *seed.Cmder) cmder.Cmders {
-	return cmder.Cmders{root, gorm, seed}
+func provideCmders(root *migrator.MigrateCmder, gorm *migrator.GormMigrationCmder, seed *seed.Cmder, docs *docs.Cmder) cmder.Cmders {
+	return cmder.Cmders{root, gorm, seed, docs}
 }
 
 func provideObjects(db postgres.Objects, cmder cmder.Objects) obj.Objects {

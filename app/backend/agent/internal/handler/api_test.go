@@ -48,7 +48,7 @@ const (
 )
 
 var (
-	env      = testenv.Postgres{Init: testdb.Init}
+	env      = testenv.Postgres{Image: testdb.Image, Init: testdb.Init}
 	redisEnv testenv.Redis
 )
 

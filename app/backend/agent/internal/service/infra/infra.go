@@ -7,6 +7,7 @@ import (
 	"aiagentdemo/agent/internal/agent"
 	"aiagentdemo/agent/internal/client/itsm"
 	"aiagentdemo/agent/internal/config"
+	"aiagentdemo/agent/internal/embed"
 	"aiagentdemo/agent/internal/llm"
 	"aiagentdemo/agent/internal/llm/provider"
 	"aiagentdemo/agent/internal/service/access"
@@ -68,6 +69,10 @@ func ProvideTools(c *itsm.Client, a *access.Service) (*tool.Set, error) {
 
 func ProvideModel(cfg *config.Config, log *zap.Logger) (llm.Model, error) {
 	return provider.New(cfg.Model, log)
+}
+
+func ProvideEmbedder(cfg *config.Config) (embed.Embedder, error) {
+	return embed.NewOllama(cfg.Docs.EmbeddingModel)
 }
 
 func ProvideLoop(cfg *config.Config, m llm.Model, tools *tool.Set, log *zap.Logger) (*agent.Loop, error) {

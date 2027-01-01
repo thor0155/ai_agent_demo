@@ -22,4 +22,6 @@ SQL
 
 create itsm_db itsm "$ITSM_DB_PASSWORD"
 create agent_db agent "$AGENT_DB_PASSWORD"
+# for the document search; only a superuser can create it
+psql -v ON_ERROR_STOP=1 -U postgres -d agent_db -c 'CREATE EXTENSION IF NOT EXISTS vector'
 )

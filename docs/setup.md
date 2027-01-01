@@ -4,6 +4,7 @@
 
 - [要安裝什麼](#要安裝什麼)
 - [Ollama 與模型](#ollama-與模型)
+- [從舊版本升級](#從舊版本升級)
 - [改用 Claude Haiku](#改用-claude-haiku)
 - [不需要自己安裝的部分](#不需要自己安裝的部分)
 - [移除](#移除)
@@ -47,7 +48,7 @@ ollama --version
    task ollama:setup
    ```
 
-   這會下載 `qwen3.5:4b`（約 3.3 GB），再依 [Modelfile](../resources/ollama/Modelfile) 建立名為 `it-agent` 的模型。
+   這會下載 `qwen3.5:4b`（約 3.3 GB），再依 [Modelfile](../resources/ollama/Modelfile) 建立名為 `it-agent` 的模型。接著下載 `qwen3-embedding:0.6b`（約 640 MB），用來搜尋 IT 文件。
 
 4. 啟動服務時 Ollama 必須正在執行。Windows 會在登入時自動啟動它，圖示在右下角的系統列。
 
@@ -57,13 +58,24 @@ ollama --version
 |---|---|---|
 | Ollama | https://github.com/ollama/ollama ，[Windows 說明](https://docs.ollama.com/windows) | MIT |
 | Qwen 3.5 4B（阿里雲 Qwen 團隊） | https://ollama.com/library/qwen3.5 | Apache 2.0 |
+| Qwen3 Embedding 0.6B（阿里雲 Qwen 團隊） | https://ollama.com/library/qwen3-embedding | Apache 2.0 |
 | 上下文長度的說明 | https://docs.ollama.com/context-length | |
 
 在 Linux 上，Ollama 預設只接受本機的連線，容器連不到。要用環境變數 `OLLAMA_HOST` 讓它也在 Docker 的網路介面上接受連線，並用防火牆擋住外部。
 
+## 從舊版本升級
+
+第 4 步開始需要 PostgreSQL 的 `vector` 擴充套件。如果資料庫是更早之前建立的，`agent-migrate` 會顯示 `permission denied to create extension "vector"`。執行一次下面的指令就好，原本的資料會保留：
+
+```bash
+task docker:infra docker:postgres:init
+task ollama:setup
+task docker:up
+```
+
 ## 改用 Claude Haiku
 
-不需要安裝任何東西。費用由 Anthropic 依用量計算。
+對話不需要安裝任何東西，費用由 Anthropic 依用量計算。搜尋 IT 文件仍然需要 Ollama 與 `qwen3-embedding:0.6b`，因為 Claude 沒有提供向量模型。沒有 Ollama 時，只有文件搜尋不能用。
 
 1. 在 https://platform.claude.com/settings/keys 建立 API key。
 2. 在 `.env` 中，把 Ollama 的四行 `MODEL_...` 加上註解，取消 Claude Haiku 那幾行的註解，並填入 key。
@@ -99,5 +111,5 @@ ANTHROPIC_API_KEY=你的 key
 ## 移除
 
 - 服務與資料：`task docker:down` 停止服務。資料留在 Docker 的 volume，可以在 Docker Desktop 中刪除。
-- 模型：`ollama rm it-agent qwen3.5:4b`
+- 模型：`ollama rm it-agent qwen3.5:4b qwen3-embedding:0.6b`
 - Ollama：Windows 的「設定 → 應用程式」。

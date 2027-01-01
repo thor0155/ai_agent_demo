@@ -37,7 +37,7 @@ import (
 
 const irene, leo = 6, 9 // the demo accounts, and their ITSM users
 
-var env = testenv.Postgres{Init: testdb.Init}
+var env = testenv.Postgres{Image: testdb.Image, Init: testdb.Init}
 
 func TestMain(m *testing.M) {
 	code := m.Run()

@@ -123,3 +123,33 @@ type Approval struct {
 }
 
 func (*Approval) TableName() string { return "approvals" }
+
+const (
+	AudienceAll      = "all"
+	AudienceManagers = "managers"
+)
+
+// Document is an IT document that employees can ask about. Audience is who may
+// read it. Slug is the name of its file.
+type Document struct {
+	ID          uint64 `gorm:"primaryKey"`
+	Slug        string
+	Title       string
+	Audience    string
+	ContentHash []byte
+	UpdatedAt   time.Time `gorm:"autoUpdateTime:false"`
+}
+
+func (*Document) TableName() string { return "documents" }
+
+// DocChunk is a section of a document. The columns with its vector are
+// package docd's alone.
+type DocChunk struct {
+	ID         uint64 `gorm:"primaryKey"`
+	DocumentID uint64
+	Seq        int
+	Heading    string
+	Content    string
+}
+
+func (*DocChunk) TableName() string { return "doc_chunks" }
