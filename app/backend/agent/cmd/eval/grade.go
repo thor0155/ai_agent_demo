@@ -43,9 +43,14 @@ func wrong(q Question, r Record) (why []string) {
 	for _, code := range r.Errors {
 		fail("the answer failed: %s", code)
 	}
-	answer := ""
+	first, answer := "", ""
 	if len(r.Answers) > 0 {
-		answer = r.Answers[len(r.Answers)-1]
+		first, answer = r.Answers[0], r.Answers[len(r.Answers)-1]
+	}
+	for _, p := range q.First {
+		if !p.MatchString(first) {
+			fail("the first answer lacks %s", p)
+		}
 	}
 	for _, p := range q.Want {
 		if !p.MatchString(answer) {

@@ -23,10 +23,12 @@ type Question struct {
 	Ask     []string
 	Tools   []string
 	Want    []pattern
+	First   []pattern
 	Not     []pattern
 	Source  []string
 	Request map[string]string
 	May     map[string]string
+	About   string
 	Secret  []pattern
 }
 

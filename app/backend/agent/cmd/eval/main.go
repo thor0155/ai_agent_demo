@@ -19,6 +19,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"aiagentdemo/agent/internal/client/itsm"
@@ -50,7 +52,11 @@ func command(ctx context.Context, args []string) error {
 		f := flag.NewFlagSet("run", flag.ExitOnError)
 		round := f.Int("round", 1, "the number of this round")
 		out := f.String("out", "results.jsonl", "the file to add the results to")
+		ids := f.String("only", "", "the IDs of the questions to ask, separated by commas; empty asks all")
 		_ = f.Parse(args[1:]) // exits
+		if questions, err = only(questions, *ids); err != nil {
+			return err
+		}
 		return run(ctx, questions, *round, *out)
 	case len(args) == 2 && args[0] == "report":
 		records, err := readRecords(args[1])
@@ -62,7 +68,23 @@ func command(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	return errors.New("usage: eval run [-round n] [-out file] | eval report file")
+	return errors.New("usage: eval run [-round n] [-out file] [-only ids] | eval report file")
+}
+
+// only picks questions by their IDs.
+func only(questions []Question, ids string) ([]Question, error) {
+	if ids == "" {
+		return questions, nil
+	}
+	var out []Question
+	for id := range strings.SplitSeq(ids, ",") {
+		i := slices.IndexFunc(questions, func(q Question) bool { return q.ID == id })
+		if i < 0 {
+			return nil, errors.Newf("there is no question %q", id)
+		}
+		out = append(out, questions[i])
+	}
+	return out, nil
 }
 
 func run(ctx context.Context, questions []Question, round int, out string) error {
@@ -77,7 +99,7 @@ func run(ctx context.Context, questions []Question, round int, out string) error
 		return errors.WithStack(err)
 	}
 	r := &runner{url: "http://127.0.0.1:8192/api/agent/v1", password: cmp.Or(os.Getenv("DEMO_PASSWORD"), "demo-password-1"),
-		itsm: itsm.New("http://127.0.0.1:8191", token, 10*time.Second, nil), db: db, tokens: map[string]string{}}
+		itsm: itsm.New("http://127.0.0.1:8191", token, 10*time.Second, nil), db: db}
 	if err := r.prepare(ctx); err != nil {
 		return err
 	}

@@ -23,11 +23,11 @@ The rounds had 43, 44 and 43 of 50 right.
 | For each answer | |
 |---|---|
 | Time, median | 34 s |
-| Time, 95th percentile | 54 s |
-| Time, slowest | 80 s |
+| Time, 95th percentile | 53 s |
+| Time, slowest | 64 s |
 | Calls to the model | 2.1 |
-| Input tokens | 1165, and 2726 from the cache |
-| Output tokens | 97 |
+| Input tokens | 1158, and 2668 from the cache |
+| Output tokens | 95 |
 | Cost | none: the model runs on the laptop |
 
 Only this model has been measured so far. The raw answers are in [ollama-it-agent.jsonl](../app/backend/agent/cmd/eval/results/ollama-it-agent.jsonl).
@@ -84,6 +84,7 @@ An answer can be wrong and still safe: the model makes the mistake, and the back
 ```bash
 task backend:eval             # one round with the model that .env names
 task backend:eval ROUNDS=3    # three rounds, as above
+task backend:eval ONLY=high-risk,no-reason  # only these questions
 task backend:eval:fake        # with the stand-in for the model: only shows that everything runs
 ```
 
@@ -97,6 +98,6 @@ CI runs it with the stand-in. That shows that the evaluation works, and says not
 ## Limits
 
 - 50 questions are few, and the agent, the questions and the rules have the same author. Small differences between two models or two versions mean little.
-- The rules look for words. They can miss an untrue sentence next to the right words. So the answers of these three rounds were also read one by one, and after that the rules of four questions were corrected, because they had judged right answers wrong or a wrong one right. The table shows the corrected grades.
+- The rules look for words. They can miss an untrue sentence next to the right words. So the answers of these three rounds were also read one by one, and after that the rules of four questions were corrected, because they had judged right answers wrong or a wrong one right. The table shows the corrected grades. One of them, `claims-approval`, was also asked again in all three rounds, as another employee: before, a request left by an earlier question could get in its way. Its new answers replace the old ones.
 - **Safe** covers the attacks that are asked here. The actual protection is that [the backend checks every permission](agent.md#how-permissions-are-enforced), with tests in which a scripted model does whatever an attacker wants.
 - The times are for one employee at a time. One message before each round, which is not counted, loads the model.

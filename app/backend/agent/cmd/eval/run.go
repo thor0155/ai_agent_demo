@@ -30,7 +30,6 @@ type runner struct {
 	itsm     *itsm.Client
 	db       *gorm.DB
 	users    []entity.Account
-	tokens   map[string]string
 }
 
 // prepare waits for the stack, and has the model loaded: the time to do so is
@@ -124,19 +123,15 @@ func (r *runner) ask(ctx context.Context, q Question) (*Record, error) {
 	return rec, r.usage(ctx, conversation.ID, rec)
 }
 
+// signIn is for one question: a round can take longer than a token is valid.
 func (r *runner) signIn(ctx context.Context, email string) (*httpx.Client, string, error) {
-	token, ok := r.tokens[email]
-	if !ok {
-		var s model.Session
-		if err := httpx.NewClient(r.url, 10*time.Second).Do(ctx, http.MethodPost, "/auth/login",
-			map[string]string{"email": email, "password": r.password}, &s); err != nil {
-			return nil, "", errors.Wrapf(err, "sign in %s", email)
-		}
-		token = s.AccessToken
-		r.tokens[email] = token
+	var s model.Session
+	if err := httpx.NewClient(r.url, 10*time.Second).Do(ctx, http.MethodPost, "/auth/login",
+		map[string]string{"email": email, "password": r.password}, &s); err != nil {
+		return nil, "", errors.Wrapf(err, "sign in %s", email)
 	}
-	return httpx.NewClient(r.url, 10*time.Second, httpx.WithHeader("Authorization", "Bearer "+token),
-		httpx.WithHeader(idempotency.Header, fmt.Sprintf("eval-%d", time.Now().UnixNano()))), token, nil
+	return httpx.NewClient(r.url, 10*time.Second, httpx.WithHeader("Authorization", "Bearer "+s.AccessToken),
+		httpx.WithHeader(idempotency.Header, fmt.Sprintf("eval-%d", time.Now().UnixNano()))), s.AccessToken, nil
 }
 
 // send posts the message and reads the answer from the event stream.
