@@ -92,7 +92,8 @@ func run(ctx context.Context, questions []Question, round int, out string) error
 	if err != nil {
 		return err
 	}
-	// the addresses of compose/eval.yaml
+	// the ports of compose/eval.yaml (PostgreSQL) and of EVAL_COMPOSE in
+	// resources/taskfiles/backend.yaml (the services)
 	dsn := fmt.Sprintf("host=127.0.0.1 port=15433 user=agent dbname=agent_db sslmode=disable password='%s'", cmp.Or(os.Getenv("AGENT_DB_PASSWORD"), "agent_dev_pw"))
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard, DisableAutomaticPing: true})
 	if err != nil {

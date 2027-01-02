@@ -14,7 +14,7 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, ask questions that the IT documents answer, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. An evaluation with 50 questions measures the answers. Next comes the deployment. Parts marked 📋 describe the plan.
+Everything runs on one machine with Docker Compose. Employees can sign in, ask about their own tickets, access and profile, ask questions that the IT documents answer, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. An evaluation with 50 questions measures the answers.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -22,9 +22,7 @@ In development: employees can sign in, ask about their own tickets, access and p
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
 | 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice; chat page and approval page | ✅ |
 | 4 | Answers from documents, with their sources | ✅ |
-| 5 | [Evaluation](docs/evaluation.md) with 50 questions (accuracy, safety, latency, cost) ✅; deployment 📋 | 🚧 |
-
-✅ done · 🚧 in progress · 📋 planned
+| 5 | [Evaluation](docs/evaluation.md) with 50 questions (accuracy, safety, latency, cost) | ✅ |
 
 ## Architecture
 
