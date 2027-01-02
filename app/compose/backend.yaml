@@ -51,7 +51,7 @@ services:
     # Development secrets from `task keys:generate` (<repo>/.secrets)
     volumes: ["../.secrets:/secrets:ro"]
     # 127.0.0.1 only: an internal API, published for the e2e suite
-    ports: ["127.0.0.1:8091:8080"]
+    ports: ["127.0.0.1:${ITSM_HOST_PORT:-8091}:8080"]
     depends_on:
       itsm-seed: { condition: service_completed_successfully }
 
@@ -120,7 +120,7 @@ services:
       DOC_MIN_SIMILARITY: ${DOC_MIN_SIMILARITY:-0.52}
     extra_hosts: ["host.docker.internal:host-gateway"] # Ollama on the host; Docker Desktop has it, Linux does not
     volumes: ["../.secrets:/secrets:ro"]
-    ports: ["127.0.0.1:8092:8080"]
+    ports: ["127.0.0.1:${AGENT_HOST_PORT:-8092}:8080"]
     depends_on:
       itsm: { condition: service_started }
       agent-seed: { condition: service_completed_successfully }

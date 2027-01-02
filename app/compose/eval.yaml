@@ -1,12 +1,9 @@
 # The stack of the evaluation (task backend:eval), with infra.yaml and
 # backend.yaml under a project name of its own: its data is fresh, and the
-# stack that runs for development stays as it is. Other ports, and PostgreSQL
-# has one too, because the token counts are only there. 127.0.0.1 only.
+# stack that runs for development stays as it is. The task sets other ports
+# for the services; PostgreSQL has one too, because the token counts are only
+# there. 127.0.0.1 only.
 
 services:
   postgres:
     ports: ["127.0.0.1:15433:5432"]
-  itsm:
-    ports: !override ["127.0.0.1:8191:8080"]
-  agent:
-    ports: !override ["127.0.0.1:8192:8080"]

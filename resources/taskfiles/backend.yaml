@@ -16,7 +16,7 @@ vars:
     OLLAMA_BASE_URL=http://fakemodel:8080/v1/ EMBEDDING_MODEL=fake DOC_MIN_SIMILARITY=0.2
   # a stack of its own, beside the one for development
   EVAL_COMPOSE: >-
-    docker compose --progress quiet -p ai-agent-eval --project-directory . -f compose/infra.yaml -f compose/backend.yaml
+    ITSM_HOST_PORT=8191 AGENT_HOST_PORT=8192 docker compose --progress quiet -p ai-agent-eval --project-directory . -f compose/infra.yaml -f compose/backend.yaml
     -f compose/eval.yaml --profile backend --profile fakemodel
 
 tasks:
