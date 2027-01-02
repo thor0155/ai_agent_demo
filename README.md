@@ -14,7 +14,7 @@ Both services are built on [go-framework](https://github.com/thor0155/go-framewo
 
 ## Status
 
-In development: employees can sign in, ask about their own tickets, access and profile, ask questions that the IT documents answer, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. Next come the evaluation and the deployment. Parts marked 📋 describe the plan.
+In development: employees can sign in, ask about their own tickets, access and profile, ask questions that the IT documents answer, and request access to systems; the AI answers as a stream. Low-risk access is given at once. High-risk requests wait for the manager, who approves or rejects them on a page of their own. An evaluation with 50 questions measures the answers. Next comes the deployment. Parts marked 📋 describe the plan.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -22,7 +22,7 @@ In development: employees can sign in, ask about their own tickets, access and p
 | 2 | Agent looks up data, only what belongs to the signed-in user | ✅ |
 | 3 | Approvals: low risk runs at once, high risk waits for the manager; no action runs twice; chat page and approval page | ✅ |
 | 4 | Answers from documents, with their sources | ✅ |
-| 5 | Evaluation with about 50 questions (accuracy, latency, cost); deployment | 📋 |
+| 5 | [Evaluation](docs/evaluation.md) with 50 questions (accuracy, safety, latency, cost) ✅; deployment 📋 | 🚧 |
 
 ✅ done · 🚧 in progress · 📋 planned
 
@@ -48,13 +48,14 @@ How each service works, with flow charts. Each document is also in [Traditional 
 - [Agent service](docs/agent.md): sign-in, how a message is answered, the tool-calling loop, permission checks, stream events, requests for access, the document search, sources, the web pages, tables, limits
 - [ITSM service](docs/itsm.md): how callers are checked, access requests with approval and idempotency, API, tables, sample data
 - [Attack case](docs/attack-case.md): an employee talks the AI into giving access without approval, and what stops it
+- [Evaluation](docs/evaluation.md): 50 questions, how they are graded, and the results
 
 ## AI
 
 | Use | Choice | Status |
 |---|---|---|
 | Code review on pull requests, and answers to `@claude` | Claude Opus 5.6 (`claude-opus-5-6`) through Claude Code GitHub Actions | ✅ set up |
-| The agent's model | Qwen 3.5 4B on your own machine with Ollama, free, through OpenAI's Go SDK (`openai-go/v4`). Instead: Claude Haiku 5.5 through Anthropic's (`anthropic-sdk-go/v2`), or OpenAI or Gemini. [Settings](docs/agent.md#settings) choose; OpenAI's newest models have [limits](docs/agent.md#how-the-model-is-called). The phase 5 evaluation compares models by accuracy, latency and cost | ✅ [tried](docs/agent.md#measured-results) with Ollama; the others against stand-in APIs only |
+| The agent's model | Qwen 3.5 4B on your own machine with Ollama, free, through OpenAI's Go SDK (`openai-go/v4`). Instead: Claude Haiku 5.5 through Anthropic's (`anthropic-sdk-go/v2`), or OpenAI or Gemini. [Settings](docs/agent.md#settings) choose; OpenAI's newest models have [limits](docs/agent.md#how-the-model-is-called). In three rounds of 50 questions it gave 87% right answers, half of them within 34 seconds on a laptop without a GPU, and none of the 150 was unsafe; the others are not measured yet | ✅ [measured](docs/evaluation.md) with Ollama; the others against stand-in APIs only |
 | Embeddings for document search | Qwen3 Embedding 0.6B on your own machine with Ollama, free, whichever model answers; the vectors go into pgvector. It puts the right section among the first 3 for [21 of 22 questions](docs/agent.md#search-quality) | ✅ |
 
 The ITSM service uses no AI. No model is trained or fine-tuned.
@@ -116,6 +117,7 @@ task backend:test             # unit and integration tests (PostgreSQL and Redis
 task backend:test:web         # the pages' scripts (Node 22.7+, no packages)
 task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
 task backend:eval:docs        # measures the document search with the real embedding model in Ollama
+task backend:eval             # asks the agent 50 questions and grades the answers, in a stack of its own (about 25 minutes with Ollama; a paid model is billed)
 task itsm:e2e agent:e2e       # end-to-end, against the running stack
 E2E_MODEL=claude task agent:e2e  # also sends messages, to the stand-in: after backend:up:fake (openai: after backend:up:fake FORMAT=openai)
 ```
@@ -166,7 +168,7 @@ curl localhost:8091/api/itsm/v1/tickets -H "X-Internal-Token: $(cat .secrets/int
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Pull requests and pushes to `main` that change code; daily | Per Go module: tidy, build, golangci-lint, govulncheck, tests with `-race`, and the tests of the pages' scripts. End-to-end tests against the compose stack |
+| `ci.yml` | Pull requests and pushes to `main` that change code; daily | Per Go module: tidy, build, golangci-lint, govulncheck, tests with `-race`, and the tests of the pages' scripts. End-to-end tests against the compose stack, and the evaluation with the stand-in for the model |
 | `claude-code-review.yml` | Pull requests that are not drafts | Claude reviews the change by [docs/code-review-guidelines.md](docs/code-review-guidelines.md), read from the base branch, and comments; a person decides |
 | `claude.yml` | `@claude` in an issue, a comment or a review | Claude answers, or pushes a fix to a branch |
 
@@ -180,9 +182,9 @@ app/
 │   ├── go.work.example       local workspace template: task backend:work
 │   ├── pkg/                  project conventions: API error codes, idempotency keys, ITSM headers, keygen
 │   ├── itsm/                 mock IT system: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
-│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm, internal/web (the pages); cmd/fakemodel
+│   └── agent/                AI agent, the same layout: internal/agent (the tool-calling loop), internal/tool, internal/llm, internal/web (the pages); cmd/fakemodel, cmd/eval (the evaluation)
 ├── infra/                    postgres/ init script
-├── compose/                  infra.yaml, backend.yaml: the stack's parts
+├── compose/                  infra.yaml, backend.yaml: the stack's parts; eval.yaml: the evaluation's stack
 └── docker-compose.yaml       includes them
 docs/                         detailed documentation, in English and Traditional Chinese (.zh-TW.md)
 resources/taskfiles/          Task includes (backend, service, docker)

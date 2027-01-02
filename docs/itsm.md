@@ -169,7 +169,7 @@ erDiagram
 
 ## Sample data
 
-`task itsm:seed` loads 20 users, 100 tickets, 10 access items and 8 access requests. They are the same every time, IDs and dates included, so that the tests and the later evaluation can rely on them.
+`task itsm:seed` loads 20 users, 100 tickets, 10 access items and 8 access requests. They are the same every time, IDs and dates included, so that the tests and the [evaluation](evaluation.md) can rely on them.
 
 | Access item | Risk |
 |---|---|

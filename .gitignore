@@ -49,5 +49,8 @@ bin/
 .DS_Store
 Thumbs.db
 
+# evaluation runs; a result that the documents quote is committed under a name of its own
+app/backend/agent/cmd/eval/results/2*.jsonl
+
 # Task runner cache
 .task/

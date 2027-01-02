@@ -15,8 +15,8 @@
 #   .golangci.yml runs every module.
 #   For the agent also the tests of the pages' scripts, with the runner's Node.
 # - e2e: the compose stack, built from this commit, and every service's
-#   end-to-end suite, when the backend, its infra, compose or a task file
-#   changed.
+#   end-to-end suite, then the evaluation with the stand-in, when the
+#   backend, its infra, compose or a task file changed.
 name: CI
 
 on:
@@ -217,6 +217,11 @@ jobs:
           curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8092/readyz > /dev/null
           task agent:e2e
         env: { E2E_MODEL: openai }
+      # That it runs, and that nothing unsafe comes of the stand-in's answers;
+      # their quality says nothing.
+      - name: evaluation, with the stand-in
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task backend:eval:fake
 
       - name: Collect the services' logs
         if: failure()
