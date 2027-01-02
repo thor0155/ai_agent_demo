@@ -311,7 +311,7 @@ flowchart TD
 - **The page shows the original text** under each source, so that the employee can compare. A copy is stored with the answer, so an old answer still shows the text that it was based on after the document has changed.
 - **An answer without any lookup says so**: this also covers a model that makes up tickets, which the small model [has done](#measured-results). A call that is refused before it looks anything up, such as one with wrong input, does not count. Greetings get the same note.
 
-**What this does not guarantee**: the source exists and was found, but not that the model has read it correctly. The evaluation in phase 5 will measure that.
+**What this does not guarantee**: the source exists and was found, but not that the model has read it correctly. The [evaluation](evaluation.md) measures how often the answers are right.
 
 ## Web pages
 
@@ -408,7 +408,7 @@ To try again after a failure, use a new `Idempotency-Key`; the old one returns t
 
 ## How the model is called
 
-Only the settings decide which model is used; the rest of the code knows just the interface `llm.Model`. The default is `it-agent` (Qwen 3.5 4B) in Ollama on your own machine: free, and no conversation leaves it. For faster and better answers you can [use Claude Haiku](setup.md#using-claude-haiku-instead). The evaluation in phase 5 will compare models by accuracy, latency and cost.
+Only the settings decide which model is used; the rest of the code knows just the interface `llm.Model`. The default is `it-agent` (Qwen 3.5 4B) in Ollama on your own machine: free, and no conversation leaves it. For faster and better answers you can [use Claude Haiku](setup.md#using-claude-haiku-instead). The [evaluation](evaluation.md) measures a model's accuracy, latency and cost.
 
 | `MODEL_PROVIDER` | API and SDK | Models |
 |---|---|---|
@@ -423,7 +423,7 @@ OpenAI's own newer models have limits when they call tools through Chat Completi
 
 ### Measured results
 
-Measured on 2027-01-01 with the default `it-agent` on an ordinary laptop (Intel Core Ultra 7 155H, 32 GB of memory, CPU only). This is a simple check, not the evaluation of phase 5.
+Measured on 2027-01-01 with the default `it-agent` on an ordinary laptop (Intel Core Ultra 7 155H, 32 GB of memory, CPU only). This was a simple check; the [evaluation](evaluation.md) with 50 questions came later.
 
 **A small model makes things up.** With the model's own settings at first, the same three questions were asked 18 times, and 3 times it wrote down tickets or access that do not exist, without looking anything up. Then the temperature went from 1 to 0.2, the penalty for repetition was removed (see the [Modelfile](../resources/ollama/Modelfile)), and the system prompt told it to call a tool before answering. After that all 44 answers to four questions were right. The sample is still small and does not mean that it cannot happen again. Made-up content leaks no data, because the model has looked nothing up, but an employee may believe it.
 

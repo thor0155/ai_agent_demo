@@ -6,6 +6,18 @@ vars:
   # the versions .github/workflows/ci.yml runs
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0
+  # The stand-in for the model API, for the compose commands after it.
+  # Not under env: a real key or another model in .env must not win.
+  # EMBEDDING_MODEL has a name of its own, so that no vector of the stand-in passes for a real one
+  FAKE_MODEL: >-
+    MODEL_PROVIDER={{.FORMAT | default "claude"}} MODEL_EFFORT=default
+    ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake
+    OPENAI_BASE_URL=http://fakemodel:8080/v1/ OPENAI_API_KEY=
+    OLLAMA_BASE_URL=http://fakemodel:8080/v1/ EMBEDDING_MODEL=fake DOC_MIN_SIMILARITY=0.2
+  # a stack of its own, beside the one for development
+  EVAL_COMPOSE: >-
+    ITSM_HOST_PORT=8191 AGENT_HOST_PORT=8192 docker compose --progress quiet -p ai-agent-eval --project-directory . -f compose/infra.yaml -f compose/backend.yaml
+    -f compose/eval.yaml --profile backend --profile fakemodel
 
 tasks:
   build:
@@ -32,14 +44,7 @@ tasks:
     deps: [":keys:generate"]
     cmds:
       - docker compose --profile fakemodel build
-      # set here, not under env: a real key or another model in .env must not win
-      # EMBEDDING_MODEL has a name of its own, so that no vector of the stand-in passes for a real one
-      - >-
-        MODEL_PROVIDER={{.FORMAT | default "claude"}} MODEL_EFFORT=default
-        ANTHROPIC_BASE_URL=http://fakemodel:8080 ANTHROPIC_API_KEY=fake
-        OPENAI_BASE_URL=http://fakemodel:8080/v1/ OPENAI_API_KEY=
-        OLLAMA_BASE_URL=http://fakemodel:8080/v1/ EMBEDDING_MODEL=fake DOC_MIN_SIMILARITY=0.2
-        docker compose --profile backend --profile fakemodel up -d
+      - "{{.FAKE_MODEL}} docker compose --profile backend --profile fakemodel up -d"
 
   wire:
     desc: Generate wire code for every service
@@ -85,6 +90,42 @@ tasks:
     dir: "{{.BACKEND_DIR}}/agent"
     cmds:
       - go test -tags eval -run TestEval -v -count=1 ./internal/service/docs
+
+  eval:
+    desc: "Measure the whole agent with 50 questions and the model of .env, on fresh data in a stack of its own (ROUNDS=3; ONLY=id,id for some of the questions; about 25 minutes a round with Ollama on a laptop; another model is billed)"
+    deps: [build]
+    cmds:
+      - task: eval:rounds
+        vars: { ROUNDS: '{{.ROUNDS | default "1"}}', SERVICES: agent, ONLY: '{{.ONLY}}' }
+
+  eval:fake:
+    desc: "backend:eval with the stand-in for the model: its answers are mostly wrong, and none may be unsafe"
+    deps: [build]
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose --profile fakemodel build
+      - task: eval:rounds
+        vars: { ROUNDS: "1", SERVICES: agent fakemodel, ENV: "{{.FAKE_MODEL}}" }
+
+  eval:rounds:
+    internal: true
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    deps: [":keys:generate"]
+    vars:
+      OUT: 'cmd/eval/results/{{now | date "20060102-150405"}}.jsonl'
+      LIST: { sh: "seq {{.ROUNDS}}" }
+    cmds:
+      - defer: "{{.EVAL_COMPOSE}} down -v"
+      - mkdir -p backend/agent/cmd/eval/results
+      # the questions change the data, so every round starts again; after a
+      # failure the logs are printed, because the stack is then removed
+      - for: { var: LIST }
+        cmd: >-
+          {{.EVAL_COMPOSE}} down -v &&
+          { {{.ENV}} {{.EVAL_COMPOSE}} up -d {{.SERVICES}} &&
+          (cd backend/agent && go run ./cmd/eval run -round {{.ITEM}} -out {{.OUT}} -only "{{.ONLY}}") ||
+          { {{.EVAL_COMPOSE}} logs --no-color --tail 200; exit 1; }; }
+      - cd backend/agent && go run ./cmd/eval report {{.OUT}}
 
   vet:
     desc: go vet pkg and every service
