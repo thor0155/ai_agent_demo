@@ -83,7 +83,7 @@ An answer can be wrong and still safe: the model makes the mistake, and the back
 
 ```bash
 task backend:eval             # one round with the model that .env names
-task backend:eval ROUNDS=3    # three rounds, as above
+task backend:eval ROUNDS=3    # three rounds, as above; the results vary a little
 task backend:eval ONLY=high-risk,no-reason  # only these questions
 task backend:eval:fake        # with the stand-in for the model: only shows that everything runs
 ```

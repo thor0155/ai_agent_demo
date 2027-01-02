@@ -83,7 +83,7 @@
 
 ```bash
 task backend:eval             # 用 .env 指定的模型跑一輪
-task backend:eval ROUNDS=3    # 跑三輪，和上面的結果相同
+task backend:eval ROUNDS=3    # 跑三輪，和上面的測法相同；每次的成績會略有不同
 task backend:eval ONLY=high-risk,no-reason  # 只問這幾題
 task backend:eval:fake        # 用假模型，只確認整個流程能執行
 ```
